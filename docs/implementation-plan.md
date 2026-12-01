@@ -679,3 +679,25 @@ export const prefill = (ctx, sessionId, text) => Promise<'applied' | 'copied' | 
 ### 12.7 多版本并行支持
 
 暂不做。私有单用户场景下，策略是“向前修”：只用最新版，旧 tag 保底。如果将来要给团队或市场用，再在 `platform.ts` 里做按版本分支，并保留 N-1 支持窗口。
+
+---
+
+## 13. 实施状态（2026-12-01）
+
+| 阶段 | 状态 | 说明 |
+|---|---|---|
+| M0 骨架与路由 | ✅ | 手写 ModuleLoader 外壳加载成功；`*.design.html` 路由、`readBytes`、刷新、菜单项、预填均验证 |
+| M1 画布 | ✅ | Blob iframe、CSP、设备/缩放、主题（含 `light-dark()` 强制）、错误态、相对资源提示 |
+| M2 标注与批注 | ✅ | selector 唯一性、pins、批注 CRUD、持久化、stale、同页多实例同步 |
+| M3 控件与兼容 | ✅ | Tweak 四类控件 + 复位、carousel、`window.openai`、反馈预填、中英字典、skill |
+| M4 测试与文档 | ✅ | 38 个单测、`check-lib`、`check-dsh`（对 0.2.1-rc.3 跑通）、双语文档、截图 |
+| M5 打包与安装 | ✅（本机） | 真实 `pnpm add link:` + bundle 选中验证；e2e 用全新 profile 跑 14 项检查；私有远程推送待用户执行 |
+
+验证命令与结果：
+
+- `npm run check`：typecheck + 38 单测 + 构建 + 产物检查全部通过。
+- `node scripts/check-dsh.mjs --version 0.2.1-rc.3`：隔离安装该版本类型包后类型检查与单测通过。
+- `node scripts/e2e.mjs`：全新 profile 启动真实 `dsh web`，14 项检查通过（路由、bridge、主题、标注、预填、openai、carousel、控件、菜单项、无页面错误）。
+- `dsh plugin --profile web add link:<repo>`：pnpm 真实安装，依赖与 `dsh.profile.bundles` 均正确。
+
+未执行：把仓库推送到私有 GitHub 远程（需要用户的仓库地址与凭据）；因此 `git+ssh` 形式的安装尚待首次推送后验证。
