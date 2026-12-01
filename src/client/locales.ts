@@ -37,6 +37,8 @@ export const en = {
   'tweaks.visibleHint': 'Controls shown for the current variant.',
 
   'send.action': 'Send to chat',
+  'send.countHint': '{count} comments will be sent as one message',
+  'language.label': 'Language',
   'send.sent': 'Added to the chat input',
   'send.copied': 'Copied to clipboard',
   'send.failed': 'Could not reach the chat input',
@@ -112,6 +114,8 @@ export const zh: Record<keyof typeof en, string> = {
   'tweaks.visibleHint': '只显示当前变体的控件。',
 
   'send.action': '发送到对话',
+  'send.countHint': '{count} 条批注将整理成一条消息',
+  'language.label': '语言',
   'send.sent': '已填入聊天输入框',
   'send.copied': '已复制到剪贴板',
   'send.failed': '无法写入聊天输入框',

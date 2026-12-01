@@ -1,7 +1,7 @@
 /** Floating design toolbar: device, zoom, annotation, panels and send. */
 import type { ReactElement } from 'react'
 import type { Translate } from '../platform.ts'
-import type { DeviceId, VariantState } from '../../shared/types.ts'
+import type { DeviceId, Language, VariantState } from '../../shared/types.ts'
 import { DEVICE_PRESETS } from '../../shared/types.ts'
 import { Icon, type IconName } from './Icon.tsx'
 
@@ -40,9 +40,8 @@ export interface ToolbarProps {
   readonly tweaksOpen: boolean
   readonly onToggleTweaks: () => void
   readonly variant: VariantState | null
-  readonly canSend: boolean
-  readonly sending: boolean
-  readonly onSend: () => void
+  readonly language: Language
+  readonly onLanguage: (language: Language) => void
   readonly onReload: () => void
 }
 
@@ -158,16 +157,16 @@ export function Toolbar(props: ToolbarProps): ReactElement {
         <Icon name="refresh" />
       </button>
 
-      <button
-        type="button"
-        className="dp-send"
-        disabled={!props.canSend || props.sending}
-        title={t('send.hint')}
-        onClick={props.onSend}
+      <select
+        className="dp-lang"
+        value={props.language}
+        title={t('language.label')}
+        aria-label={t('language.label')}
+        onChange={(event) => props.onLanguage(event.target.value === 'en' ? 'en' : 'zh')}
       >
-        <Icon name="send" size={14} />
-        <span>{t('send.action')}</span>
-      </button>
+        <option value="zh">中文</option>
+        <option value="en">English</option>
+      </select>
     </div>
   )
 }

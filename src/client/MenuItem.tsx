@@ -2,18 +2,19 @@
 import type { ReactElement } from 'react'
 import { DESIGN_KIND } from '../shared/constants'
 import { isHtmlFileAddress } from '../shared/address'
-import type { DesignContext, Translate } from './platform'
+import { useTranslate } from './i18n'
+import type { DesignContext } from './platform'
 import type { MenuItemProps } from './types'
 import { Icon } from './components/Icon'
 
 /**
  * Build the menu component for one plugin context.
  * @param ctx - client context.
- * @param t - bound translator.
  * @returns the slot component.
  */
-export function makeMenuItem(ctx: DesignContext, t: Translate): (props: MenuItemProps) => ReactElement | null {
+export function makeMenuItem(ctx: DesignContext): (props: MenuItemProps) => ReactElement | null {
   return function OpenAsDesignItem({ tab, dismiss, sessionId }: MenuItemProps): ReactElement | null {
+    const t = useTranslate()
     if (!isHtmlFileAddress(tab.contentId) || tab.kind === DESIGN_KIND) return null
     const mounted = ctx.sidebarRight.mounted.getSnapshot()
     if (mounted !== undefined && mounted !== sessionId) return null

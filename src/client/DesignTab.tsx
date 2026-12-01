@@ -16,12 +16,13 @@ import { commentKeyOf, parseFileAddress } from '../shared/address'
 import { MAX_COMMENTS, WIDGET_STORAGE_PREFIX } from '../shared/constants'
 import { PROTOCOL_VERSION } from '../shared/protocol'
 import type { PinTarget } from '../shared/protocol'
-import type { AnnotateMode, DesignComment, DeviceId, VariantState } from '../shared/types'
+import type { AnnotateMode, DesignComment, DeviceId, Language, VariantState } from '../shared/types'
 import { DEVICE_PRESETS } from '../shared/types'
 import { useBridge } from './hooks/useBridge'
 import type { BridgePick } from './hooks/useBridge'
 import { useComments, useColorScheme, useDeveloperTools } from './hooks/useUiState'
 import { useDesignDocument } from './hooks/useDesignDocument'
+import { setLanguage, useLanguage, useTranslate } from './i18n'
 import type { DesignContext } from './platform'
 import { prefillMessage } from './prefill'
 import type { PrefillResult } from './prefill'
@@ -74,7 +75,9 @@ function viewportLabel(device: DeviceId, width: number, height: number, scale: n
  */
 export function makeDesignTab(ctx: DesignContext): (props: DesignTabProps) => ReactElement {
   return function DesignTab(props: DesignTabProps): ReactElement {
-    const { t, sessionId } = props
+    const { sessionId } = props
+    const t = useTranslate()
+    const language = useLanguage()
     const { tab } = props.useTabInfo()
     const info = props.useResource(tab.contentId)
     const file = parseFileAddress(tab.contentId)
@@ -126,8 +129,8 @@ export function makeDesignTab(ctx: DesignContext): (props: DesignTabProps) => Re
     const scale = fixed ? (fit ? fitScale : zoom) : 1
 
     const [frameUrl, setFrameUrl] = useState<string | null>(null)
-    const live = useRef({ scheme, annotate, comments, key })
-    live.current = { scheme, annotate, comments, key }
+    const live = useRef({ scheme, language, annotate, comments, key })
+    live.current = { scheme, language, annotate, comments, key }
     const urls = useRef(new Set<string>())
 
     useEffect(() => {
@@ -139,6 +142,7 @@ export function makeDesignTab(ctx: DesignContext): (props: DesignTabProps) => Re
       const payload = {
         v: 1,
         scheme: current.scheme,
+        language: current.language,
         mode: current.annotate ? 'annotate' : 'browse',
         comments: current.comments.map((comment) => ({
           id: comment.id,
@@ -213,7 +217,7 @@ export function makeDesignTab(ctx: DesignContext): (props: DesignTabProps) => Re
 
     const bridge = useBridge(
       iframeRef,
-      { scheme, mode, comments: pinTargets },
+      { scheme, language, mode, comments: pinTargets },
       {
         onPick: handlePick,
         onEscape: () => setAnnotate(false),
@@ -386,9 +390,8 @@ export function makeDesignTab(ctx: DesignContext): (props: DesignTabProps) => Re
           tweaksOpen={panel === 'tweaks'}
           onToggleTweaks={() => setPanel((current) => (current === 'tweaks' ? null : 'tweaks'))}
           variant={variant}
-          canSend={comments.length > 0}
-          sending={sending}
-          onSend={() => void send()}
+          language={language}
+          onLanguage={(next: Language) => setLanguage(next)}
           onReload={document.reload}
         />
 
@@ -456,6 +459,9 @@ export function makeDesignTab(ctx: DesignContext): (props: DesignTabProps) => Re
             comments={comments}
             resolution={bridge.state.resolution}
             activeId={activeComment}
+            canSend={comments.length > 0}
+            sending={sending}
+            onSend={() => void send()}
             onNote={updateNote}
             onDelete={removeComment}
             onLocate={locate}

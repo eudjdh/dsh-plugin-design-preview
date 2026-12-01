@@ -2,6 +2,9 @@
 
 export type ColorScheme = 'light' | 'dark'
 
+/** The plugin UI's own language, independent of the DSH locale. */
+export type Language = 'zh' | 'en'
+
 export type DeviceId = 'fill' | 'mobile' | 'tablet' | 'desktop'
 
 export interface DevicePreset {

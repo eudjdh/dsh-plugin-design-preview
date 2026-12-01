@@ -15,6 +15,9 @@ export const COMMENT_STORAGE_PREFIX = 'dsh.designPreview.comments:'
 /** sessionStorage prefix for the per-file `window.openai.widgetState` shim. */
 export const WIDGET_STORAGE_PREFIX = 'dsh.designPreview.widget:'
 
+/** localStorage key for the plugin's own UI language (independent of the DSH locale). */
+export const LANGUAGE_STORAGE_KEY = 'dsh.designPreview.language'
+
 /** Maximum comments kept per file. */
 export const MAX_COMMENTS = 200
 

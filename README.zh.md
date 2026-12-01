@@ -43,7 +43,7 @@ node scripts/install.mjs --profile web \
    - **标注**：点击元素添加批注，Esc 退出。
    - **批注**：编辑、定位、删除；按文件持久化。
    - **设计控件**：设计稿用 `Tweak` 声明的滑块、颜色、开关和下拉。
-   - **发送到对话**：把整理好的 Markdown 填入聊天输入框。
+   - **发送到对话**：按钮在批注面板底部，点击后把整理好的 Markdown 填入聊天输入框。
 4. 普通 `.html` 仍走内置预览；在 Tab 的右键菜单里选「以设计稿预览打开」即可切到本插件。
 
 ### 设计稿可以用的东西
@@ -65,6 +65,10 @@ node scripts/install.mjs --profile web \
 预览会用 DSH 主题强制设定 `color-scheme`，所以 `light-dark()` 和
 `data-dsh-theme` 都跟随应用。CSS 的 `@media (prefers-color-scheme)` 任何宿主都无法覆盖——它仍然跟随操作系统——因此设计稿应使用 `light-dark()` 或
 `[data-dsh-theme="dark"]`。
+
+### 语言
+
+预览自身的界面——工具条、面板、横幅、Toast 和反馈模板——默认 **中文**，可在工具条最右侧的语言选择器切换为 English，选择按浏览器保存。设计稿通过 `Tweak` 提供的标签（`aria-label`、控件标签、下拉选项）属于设计内容，保持作者写法；生成时请使用用户的语言。
 
 ## 安全
 

@@ -7,7 +7,8 @@
  * variant keeps its DOM and local state.
  */
 import type { PostFrame } from '../../shared/protocol.ts'
-import type { VariantState } from '../../shared/types.ts'
+import type { Language, VariantState } from '../../shared/types.ts'
+import { bridgeLabels } from './labels.ts'
 
 const STYLE = `
   :host { all: initial; }
@@ -36,6 +37,7 @@ const STYLE = `
 
 export interface Carousel {
   state(): VariantState | null
+  setLanguage(language: Language): void
   destroy(): void
 }
 
@@ -53,7 +55,7 @@ function findCarousel(): { root: Element; variants: HTMLElement[] } | null {
  * @param post - frame-to-host sender.
  * @returns the carousel handle, or null when the design has no variants.
  */
-export function setupCarousel(post: PostFrame, onChange?: () => void): Carousel | null {
+export function setupCarousel(post: PostFrame, language: Language, onChange?: () => void): Carousel | null {
   const found = findCarousel()
   if (!found) return null
   const { root, variants } = found
@@ -71,24 +73,32 @@ export function setupCarousel(post: PostFrame, onChange?: () => void): Carousel 
   bar.className = 'bar'
   bar.setAttribute('role', 'group')
   bar.setAttribute('aria-label', root.getAttribute('aria-label') ?? 'Design variants')
+  const previousOverride = root.getAttribute('data-previous-label')
+  const nextOverride = root.getAttribute('data-next-label')
+  const rootLabel = root.getAttribute('aria-label')
   const previous = document.createElement('button')
   previous.type = 'button'
   previous.textContent = '‹'
-  previous.setAttribute('aria-label', root.getAttribute('data-previous-label') ?? 'Previous variant')
   const next = document.createElement('button')
   next.type = 'button'
   next.textContent = '›'
-  next.setAttribute('aria-label', root.getAttribute('data-next-label') ?? 'Next variant')
   const count = document.createElement('span')
   count.className = 'count'
   const picker = document.createElement('select')
-  picker.setAttribute('aria-label', 'Variant')
   for (const [position, variant] of variants.entries()) {
     const option = document.createElement('option')
     option.value = String(position)
     option.textContent = variant.getAttribute('data-variant') ?? `Variant ${position + 1}`
     picker.appendChild(option)
   }
+  const applyLabels = (nextLanguage: Language): void => {
+    const labels = bridgeLabels(nextLanguage)
+    previous.setAttribute('aria-label', previousOverride ?? labels.previous)
+    next.setAttribute('aria-label', nextOverride ?? labels.next)
+    picker.setAttribute('aria-label', labels.variants)
+    bar.setAttribute('aria-label', rootLabel ?? labels.designVariants)
+  }
+  applyLabels(language)
   bar.append(previous, count, picker, next)
   shadow.append(style, bar)
   document.documentElement.appendChild(host)
@@ -125,6 +135,7 @@ export function setupCarousel(post: PostFrame, onChange?: () => void): Carousel 
 
   return {
     state: () => ({ count: variants.length, index, name: name(index) }),
+    setLanguage: applyLabels,
     destroy() {
       host.remove()
       variants.forEach((variant) => {

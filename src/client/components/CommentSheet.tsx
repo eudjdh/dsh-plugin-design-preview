@@ -10,6 +10,9 @@ export interface CommentSheetProps {
   readonly comments: readonly DesignComment[]
   readonly resolution: Readonly<Record<string, boolean>>
   readonly activeId: string | null
+  readonly canSend: boolean
+  readonly sending: boolean
+  readonly onSend: () => void
   readonly onNote: (id: string, note: string) => void
   readonly onDelete: (id: string) => void
   readonly onLocate: (id: string) => void
@@ -37,7 +40,7 @@ export function CommentSheet(props: CommentSheetProps): ReactElement {
       <header className="dp-sheet-head">
         <span className="dp-sheet-title">{t('comments.title')}</span>
         <span className="dp-sheet-count">{comments.length === 1 ? t('comments.countOne') : t('comments.countMany', { count: comments.length })}</span>
-        <button type="button" className="dp-icon-btn" aria-label={t('comments.title')} onClick={props.onClose}>
+        <button type="button" className="dp-icon-btn" aria-label={t('common.close')} onClick={props.onClose}>
           <Icon name="close" size={14} />
         </button>
       </header>
@@ -90,6 +93,21 @@ export function CommentSheet(props: CommentSheetProps): ReactElement {
           })}
         </ul>
       )}
+      <footer className="dp-sheet-foot">
+        {comments.length > 0 ? (
+          <span className="dp-foot-hint">{t('send.countHint', { count: comments.length })}</span>
+        ) : null}
+        <button
+          type="button"
+          className="dp-send dp-send-block"
+          disabled={!props.canSend || props.sending}
+          title={t('send.hint')}
+          onClick={props.onSend}
+        >
+          <Icon name="send" size={14} />
+          <span>{t('send.action')}</span>
+        </button>
+      </footer>
     </section>
   )
 }

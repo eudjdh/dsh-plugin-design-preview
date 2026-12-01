@@ -42,6 +42,17 @@
       font: inherit; font-size: 13.5px; font-weight: 600; letter-spacing: 0.01em;
     }
     #login-mockup .cta:hover { filter: brightness(1.06); }
+    @media (max-width: 480px) {
+      /* Mobile: the primary action spans the card edge to edge. */
+      #login-mockup .cta {
+        display: block;
+        width: calc(100% + 56px);
+        margin: 0 -28px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #065f46, #059669);
+        color: #fff;
+      }
+    }
     #login-mockup .divider { display: flex; align-items: center; gap: 10px; margin: 18px 0; font-size: 11px; color: light-dark(#9ca3af, #6e7787); }
     #login-mockup .divider::before, #login-mockup .divider::after { content: ''; height: 1px; flex: 1; background: light-dark(#e5e7eb, #2a2f3a); }
     #login-mockup .ghost {

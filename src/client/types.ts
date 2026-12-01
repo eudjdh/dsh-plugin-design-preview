@@ -1,5 +1,5 @@
 /** Structural types for the slot props this plugin consumes. */
-import type { FileResourceSnapshot, Translate } from './platform.ts'
+import type { FileResourceSnapshot } from './platform.ts'
 
 export interface TabRecordLike {
   readonly id: string
@@ -26,7 +26,6 @@ export interface DesignTabProps {
   readonly sessionId: string
   readonly useTabInfo: () => TabInfo
   readonly useResource: (address: string) => FileResourceSnapshot
-  readonly t: Translate
 }
 
 /** The composed props of a `sidebar.right.tab.menu.item` entry. */

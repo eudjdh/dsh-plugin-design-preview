@@ -5,7 +5,8 @@
  * writes accepted values back before invoking `onChange`. Rendering the panel
  * is the host's job, so this file posts descriptors and applies commands.
  */
-import type { TweakControl, TweakGroup } from '../../shared/types.ts'
+import type { Language, TweakControl, TweakGroup } from '../../shared/types.ts'
+import { bridgeLabels } from './labels.ts'
 
 export interface TweakOptions {
   readonly container: Element
@@ -32,6 +33,12 @@ const MAX_SELECT_OPTIONS = 12
 
 let groupSeq = 0
 let controlSeq = 0
+let fallbackGroupLabel = bridgeLabels('zh').design
+
+/** Switch the fallback group name used when a container has no aria-label. */
+export function setTweakLanguage(language: Language): void {
+  fallbackGroupLabel = bridgeLabels(language).design
+}
 
 function isVisible(container: Element): boolean {
   if (!container.isConnected) return false
@@ -47,7 +54,7 @@ function labelOf(container: Element): string {
   const aria = container.getAttribute('aria-label')?.trim()
   if (aria) return aria
   const id = container.getAttribute('id')
-  return id && id.length > 0 ? id : 'Design'
+  return id && id.length > 0 ? id : fallbackGroupLabel
 }
 
 function coerce(binding: ControlBinding, value: unknown): unknown {

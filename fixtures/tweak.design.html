@@ -48,7 +48,7 @@
     #player-design .list div { display: flex; justify-content: space-between; font-size: 12.5px; padding: 7px 9px; border-radius: 8px; background: light-dark(#f4f5f8, #1c2029); }
   </style>
 
-  <section class="player" id="player" aria-label="Now playing" data-layout="art">
+  <section class="player" id="player" aria-label="正在播放" data-layout="art">
     <div class="art" aria-hidden="true"></div>
     <div class="meta">
       <strong>Midnight Signal</strong>
@@ -83,10 +83,10 @@
 
     if (globalThis.Tweak) {
       const tweak = new Tweak({ container: player, onChange: render });
-      tweak.addSlider(state, 'radius', { label: 'Corner radius', min: 0, max: 40, unit: 'px' });
-      tweak.addColorPicker(state, 'accent', { label: 'Accent', reference: '--player-accent' });
-      tweak.addToggle(state, 'playing', { label: 'Playing' });
-      tweak.addSelect(state, 'layout', { label: 'Layout', options: [{ label: 'Cover art', value: 'art' }, { label: 'Track list', value: 'list' }] });
+      tweak.addSlider(state, 'radius', { label: '圆角半径', min: 0, max: 40, unit: 'px' });
+      tweak.addColorPicker(state, 'accent', { label: '主题色', reference: '--player-accent' });
+      tweak.addToggle(state, 'playing', { label: '播放中' });
+      tweak.addSelect(state, 'layout', { label: '布局', options: [{ label: '封面', value: 'art' }, { label: '列表', value: 'list' }] });
     }
   </script>
 </div>

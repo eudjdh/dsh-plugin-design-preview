@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-design-preview",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Design mockup preview for DSH: device frames, annotations, and Codex-compatible design controls",
   "license": "MIT",
   "private": true,

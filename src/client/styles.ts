@@ -350,6 +350,34 @@ export const DESIGN_CSS = `
 }
 .dp-secondary:hover { background: var(--dp-hover); }
 
+.dp-lang {
+  height: 26px;
+  padding: 0 4px;
+  border: 1px solid var(--dp-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dp-text2);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  flex: none;
+}
+.dp-lang:hover { background: var(--dp-hover); color: var(--dp-text); }
+.dp-lang:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dp-accent));
+  outline-offset: 1px;
+}
+
+.dp-sheet-foot {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--dp-border);
+  flex: none;
+}
+.dp-foot-hint { font-size: 11px; color: var(--dp-text3); }
+.dp-root .dp-send-block { width: 100%; height: 30px; justify-content: center; margin-left: 0; }
+
 .dp-tweaks {
   position: absolute;
   right: 10px;
@@ -439,8 +467,6 @@ export const DESIGN_CSS = `
 }
 
 @media (max-width: 430px) {
-  .dp-send span { display: none; }
-  .dp-send { padding: 0 8px; }
   .dp-stage { padding: 12px; }
 }
 `

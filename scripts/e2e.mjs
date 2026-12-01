@@ -191,8 +191,8 @@ async function main() {
     check('frame bridge booted', true)
     check('frame theme applied', (await frame.locator('html').getAttribute('data-dsh-theme')) !== null)
 
-    // 2. annotation + feedback prefill
-    await page.getByRole('button', { name: 'Annotate' }).first().click()
+    // 2. annotation + feedback prefill (plugin UI defaults to Chinese)
+    await page.getByRole('button', { name: '标注' }).first().click()
     for (let attempt = 0; attempt < 30; attempt += 1) {
       const cursor = await frame.locator('html').evaluate((element) => element.style.cursor)
       if (cursor === 'crosshair') break
@@ -201,13 +201,22 @@ async function main() {
     await frame.getByRole('button', { name: 'Sign in' }).click({ force: true })
     await page.waitForTimeout(700)
     check('pick created a comment', (await page.locator('.dp-comment').count()) === 1)
-    await page.locator('.dp-comment-note').first().fill('Make the primary action full width on mobile.')
-    await page.getByRole('button', { name: 'Send to chat' }).click()
+    await page.locator('.dp-comment-note').first().fill('移动端把主按钮改成全宽。')
+    check('send lives in the comment sheet', (await page.locator('.dp-toolbar .dp-send').count()) === 0)
+    await page.locator('.dp-sheet').getByRole('button', { name: '发送到对话' }).click()
     await page.waitForTimeout(1500)
     const composer = await page.locator('[contenteditable="true"]').first().innerText().catch(() => '')
-    check('feedback prefilled into the composer', composer.includes('design preview') && composer.includes('full width'))
+    check('feedback prefilled into the composer', composer.includes('设计稿预览') && composer.includes('全宽'))
 
-    // 2b. window.openai shim
+    // 2b. the plugin has its own zh/en switch, defaulting to Chinese
+    await page.locator('.dp-lang').selectOption('en')
+    await page.waitForTimeout(500)
+    check('language switch applies English', (await page.getByRole('button', { name: 'Comments' }).count()) > 0)
+    await page.locator('.dp-lang').selectOption('zh')
+    await page.waitForTimeout(500)
+    check('language switch returns to Chinese', (await page.getByRole('button', { name: '批注' }).count()) > 0)
+
+    // 2c. window.openai shim
     await frame.locator('body').evaluate(async () => {
       await globalThis.openai.setWidgetState({ tab: 'preview', count: 3 })
       await globalThis.openai.sendFollowUpMessage({ prompt: 'Please tighten the vertical rhythm.' })
@@ -224,15 +233,17 @@ async function main() {
     await openFile(page, 'carousel.design.html')
     const carousel = page.frameLocator('iframe.dp-frame[title="carousel.design.html"]')
     check('carousel controls rendered', (await carousel.locator('[data-dsh-design-carousel]').count()) === 1)
-    await carousel.getByRole('button', { name: 'Next design' }).click()
+    await carousel.getByRole('button', { name: '下一个变体' }).click()
     await page.waitForTimeout(700)
     check('carousel switched variant', (await page.locator('.dp-variant').innerText()) === 'Editorial')
 
     // 4. design controls
     await openFile(page, 'tweak.design.html')
     const player = page.frameLocator('iframe.dp-frame[title="tweak.design.html"]')
-    await page.getByRole('button', { name: 'Design controls' }).click()
+    await page.getByRole('button', { name: '设计控件' }).click()
     await page.waitForTimeout(400)
+    const panelText = await page.locator('.dp-tweaks').innerText()
+    check('design controls are Chinese', panelText.includes('圆角半径') && panelText.includes('复位'))
     const before = await player.locator('#player').evaluate((element) => getComputedStyle(element).borderRadius)
     const slider = page.locator('.dp-tweaks input[type=range]')
     await slider.focus()
@@ -240,7 +251,7 @@ async function main() {
     await page.waitForTimeout(700)
     const after = await player.locator('#player').evaluate((element) => getComputedStyle(element).borderRadius)
     check('design control changed the frame', before !== after, `${before} -> ${after}`)
-    await page.getByText('Reset', { exact: true }).click()
+    await page.getByText('复位', { exact: true }).click()
     await page.waitForTimeout(600)
     const reset = await player.locator('#player').evaluate((element) => getComputedStyle(element).borderRadius)
     check('design control reset', reset === before, `${reset} vs ${before}`)
@@ -252,7 +263,7 @@ async function main() {
     await page.waitForTimeout(1800)
     await page.getByRole('tab', { name: /plain\.html/ }).first().click({ button: 'right' })
     await page.waitForTimeout(600)
-    const item = page.getByRole('menuitem', { name: 'Open as design preview' })
+    const item = page.getByRole('menuitem', { name: '以设计稿预览打开' })
     check('tab menu exposes the design entry', (await item.count()) === 1)
     if (await item.count()) {
       await item.click()

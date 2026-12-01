@@ -7,7 +7,7 @@
  */
 import { isRelativeAssetUrl } from '../csp'
 import type { PinTarget } from '../../shared/protocol.ts'
-import type { AnnotateMode, ColorScheme } from '../../shared/types.ts'
+import type { AnnotateMode, ColorScheme, Language } from '../../shared/types.ts'
 import { createAnnotation } from './annotate'
 import { setupCarousel } from './carousel'
 import { createChannel } from './messaging'
@@ -15,12 +15,13 @@ import { installOpenAI } from './openai'
 import { createOverlay } from './overlay'
 import { createPins } from './pins'
 import { installSchemeQueries, applyScheme, currentScheme } from './scheme'
-import { installTweak } from './tweak'
+import { installTweak, setTweakLanguage } from './tweak'
 import { rectOf, resolveElement } from './selector'
 
 interface BridgePayload {
   readonly v: 1
   readonly scheme: ColorScheme
+  readonly language: Language
   readonly mode: AnnotateMode
   readonly comments: readonly PinTarget[]
   readonly widgetState?: Record<string, unknown> | null
@@ -35,10 +36,12 @@ declare global {
 const payload: BridgePayload = window.__DSH_DESIGN_PAYLOAD__ ?? {
   v: 1,
   scheme: 'light',
+  language: 'zh',
   mode: 'browse',
   comments: [],
   widgetState: null,
 }
+let language: Language = payload.language === 'en' ? 'en' : 'zh'
 
 installSchemeQueries(currentScheme)
 applyScheme(payload.scheme)
@@ -69,8 +72,16 @@ const onVariantChange = (): void => {
   scheduleTweaks()
 }
 
+setTweakLanguage(language)
+
+const applyLanguage = (next: Language): void => {
+  language = next
+  setTweakLanguage(next)
+  carousel?.setLanguage(next)
+}
+
 const startCarousel = (): void => {
-  carousel = setupCarousel(channel.post, onVariantChange)
+  carousel = setupCarousel(channel.post, language, onVariantChange)
   if (carousel) scheduleTweaks()
 }
 
@@ -129,6 +140,7 @@ channel.connect({
   init(message) {
     applyScheme(message.scheme)
     openai.sync(message.scheme)
+    applyLanguage(message.language)
     annotate.setMode(message.mode)
     commentTargets = message.comments
     pins.set(message.comments)
@@ -165,6 +177,9 @@ channel.connect({
         break
       case 'tweak-reset':
         tweaks.handleReset(message.groupId)
+        break
+      case 'language':
+        applyLanguage(message.language)
         break
       default:
         break

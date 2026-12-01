@@ -11,6 +11,7 @@ import type {
   DesignComment,
   ElementSnapshot,
   FrameCapabilities,
+  Language,
   Rect,
   TweakGroup,
   VariantState,
@@ -44,11 +45,13 @@ export type HostMessage =
   | { v: 1; type: 'flash'; selector: string }
   | { v: 1; type: 'tweak-set'; groupId: string; controlId: string; value: number | string | boolean }
   | { v: 1; type: 'tweak-reset'; groupId: string }
+  | { v: 1; type: 'language'; language: Language }
 
 export interface InitMessage {
   readonly v: 1
   readonly type: 'init'
   readonly scheme: ColorScheme
+  readonly language: Language
   readonly mode: AnnotateMode
   readonly comments: readonly PinTarget[]
 }
@@ -253,6 +256,8 @@ export function isHostMessage(value: unknown): value is HostMessage {
     }
     case 'tweak-reset':
       return isString(value['groupId'], 120)
+    case 'language':
+      return value['language'] === 'zh' || value['language'] === 'en'
     default:
       return false
   }
@@ -267,6 +272,7 @@ export function isInitMessage(value: unknown): value is InitMessage {
   if (!isRecord(value) || value['v'] !== PROTOCOL_VERSION || value['type'] !== 'init') return false
   return (
     (value['scheme'] === 'light' || value['scheme'] === 'dark') &&
+    (value['language'] === 'zh' || value['language'] === 'en') &&
     (value['mode'] === 'browse' || value['mode'] === 'annotate') &&
     Array.isArray(value['comments']) &&
     value['comments'].every(

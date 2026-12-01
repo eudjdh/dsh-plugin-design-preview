@@ -53,7 +53,7 @@ the package manager in a scrubbed environment and usually has no SSH agent.
    - **Comments** — edit, locate and delete comments; they persist per file.
    - **Design controls** — sliders, colors, toggles and selects declared by the
      design through `Tweak`.
-   - **Send to chat** — inserts a Markdown review into the composer.
+   - **Send to chat** — the button at the bottom of the comments panel inserts a Markdown review into the composer.
 4. Any other `.html` file keeps the built-in preview; use the tab's context menu
    → **Open as design preview** to view it here instead.
 
@@ -85,6 +85,15 @@ and the `data-dsh-theme` attribute follow the application. CSS
 `@media (prefers-color-scheme)` cannot be overridden by any host — it still
 follows the operating system — so designs should use `light-dark()` or
 `[data-dsh-theme="dark"]`.
+
+### Language
+
+The preview's own chrome — toolbar, panels, banners, toasts and the feedback
+template — defaults to **Chinese** and can be switched to English with the
+language selector at the right edge of the toolbar. The choice is stored per
+browser. Labels a design supplies through `Tweak` (`aria-label`, control labels,
+select options) are design content and stay as authored; write them in the
+user's language.
 
 ## Security
 

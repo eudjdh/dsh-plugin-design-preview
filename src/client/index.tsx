@@ -7,10 +7,9 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { addressBasename } from '../shared/address'
-import { DESIGN_KIND, LOCALE_NS, PACKAGE_NAME } from '../shared/constants'
+import { DESIGN_KIND, PACKAGE_NAME } from '../shared/constants'
 import { makeDesignTab } from './DesignTab'
 import { makeMenuItem } from './MenuItem'
-import { en, zh } from './locales'
 import { asDesignContext } from './platform'
 import type { DesignContext } from './platform'
 import { DESIGN_CSS } from './styles'
@@ -18,7 +17,6 @@ import { DESIGN_CSS } from './styles'
 /** Required services; all are core to the Web client. */
 export const inject = [
   'slots',
-  'locale',
   'sidebarRightTabs',
   'sidebarRight',
   'resources',
@@ -49,9 +47,6 @@ export function apply(ctx: Context): void {
   const design = asDesignContext(ctx)
   installStyles(design)
 
-  design.effect(() => design.locale.register(LOCALE_NS, { en, zh }), 'design-preview: locale')
-  const t = design.locale.bind(LOCALE_NS)
-
   design.effect(
     () =>
       design.sidebarRightTabs.register({
@@ -68,7 +63,7 @@ export function apply(ctx: Context): void {
 
   design.slots.inject('sidebar.right.pane.tab', () =>
     design.slots.register(
-      { name: 'sidebar.right.pane.tab', key: PACKAGE_NAME, locale: LOCALE_NS },
+      { name: 'sidebar.right.pane.tab', key: PACKAGE_NAME },
       makeDesignTab(design),
     ),
   )
@@ -76,7 +71,7 @@ export function apply(ctx: Context): void {
   design.slots.inject('sidebar.right.tab.menu.item', () =>
     design.slots.register(
       { name: 'sidebar.right.tab.menu.item', id: 'design-preview.open', order: 50 },
-      makeMenuItem(design, t),
+      makeMenuItem(design),
     ),
   )
 }

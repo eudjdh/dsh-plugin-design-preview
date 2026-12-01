@@ -51,20 +51,23 @@ describe('host messages', () => {
     expect(isHostMessage({ v: 1, type: 'comments', comments: [{ id: 'c1', selector: '.a', snapshot }] })).toBe(true)
     expect(isHostMessage({ v: 1, type: 'tweak-set', groupId: 't', controlId: 'c', value: 3 })).toBe(true)
     expect(isHostMessage({ v: 1, type: 'tweak-reset', groupId: 't' })).toBe(true)
+    expect(isHostMessage({ v: 1, type: 'language', language: 'zh' })).toBe(true)
   })
 
   it('rejects malformed values', () => {
     expect(isHostMessage({ v: 1, type: 'mode', mode: 'edit' })).toBe(false)
     expect(isHostMessage({ v: 1, type: 'comments', comments: [{ id: 1, selector: '.a' }] })).toBe(false)
     expect(isHostMessage({ v: 1, type: 'tweak-set', groupId: 't', controlId: 'c', value: {} })).toBe(false)
+    expect(isHostMessage({ v: 1, type: 'language', language: 'fr' })).toBe(false)
   })
 })
 
 describe('init envelope', () => {
   it('accepts a full envelope and rejects a missing port shape', () => {
     expect(
-      isInitMessage({ v: 1, type: 'init', scheme: 'light', mode: 'browse', comments: [{ id: 'c1', selector: '.a' }] }),
+      isInitMessage({ v: 1, type: 'init', scheme: 'light', language: 'zh', mode: 'browse', comments: [{ id: 'c1', selector: '.a' }] }),
     ).toBe(true)
-    expect(isInitMessage({ v: 1, type: 'init', scheme: 'sepia', mode: 'browse', comments: [] })).toBe(false)
+    expect(isInitMessage({ v: 1, type: 'init', scheme: 'sepia', language: 'zh', mode: 'browse', comments: [] })).toBe(false)
+    expect(isInitMessage({ v: 1, type: 'init', scheme: 'light', mode: 'browse', comments: [] })).toBe(false)
   })
 })

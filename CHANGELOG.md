@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 — 2026-12-01
+
+- The plugin's own UI now defaults to **Chinese** and has a persisted 中文/English
+  selector in the toolbar, independent of the DSH locale.
+- Carousel chrome and the Tweak panel's fallback group name follow that
+  language; design-supplied `Tweak` labels remain design content.
+- **Send to chat** moved from the toolbar to the bottom of the comments panel,
+  with a count hint; the toolbar gained the language selector in its place.
+- Demo fixtures and the mockup skill now use Chinese labels for design controls.
+
 ## 0.1.0 — 2026-12-01
 
 First usable version.

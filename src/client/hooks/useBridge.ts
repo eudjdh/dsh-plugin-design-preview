@@ -15,6 +15,7 @@ import type {
   ColorScheme,
   ElementSnapshot,
   FrameCapabilities,
+  Language,
   Rect,
   TweakGroup,
   VariantState,
@@ -39,6 +40,7 @@ export interface BridgeState {
 
 export interface BridgeInput {
   readonly scheme: ColorScheme
+  readonly language: Language
   readonly mode: AnnotateMode
   readonly comments: readonly PinTarget[]
 }
@@ -113,6 +115,7 @@ export function useBridge(
           v: PROTOCOL_VERSION,
           type: 'init',
           scheme: initial.scheme,
+          language: initial.language,
           mode: initial.mode,
           comments: initial.comments,
         },
@@ -143,6 +146,11 @@ export function useBridge(
     if (!state.connected) return
     send({ v: PROTOCOL_VERSION, type: 'comments', comments: input.comments })
   }, [input.comments, state.connected, send])
+
+  useEffect(() => {
+    if (!state.connected) return
+    send({ v: PROTOCOL_VERSION, type: 'language', language: input.language })
+  }, [input.language, state.connected, send])
 
   return { state, send, reset }
 }

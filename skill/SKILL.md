@@ -93,6 +93,7 @@ The preview supplies a `Tweak` helper that binds controls to the properties of y
 ```
 
 - `new Tweak({ container, onChange })`: one instance per independently editable component. Group headings come from the container's `aria-label`.
+- Write the container `aria-label`, every control `label`, and every select option label in the language the user is speaking; they are shown verbatim in the preview's control panel.
 - `addSlider(object, property, { min, max, step = 1, unit?, label?, reference? })`
 - `addColorPicker(object, property, { label?, reference? })`
 - `addToggle(object, property, { label?, reference? })`
