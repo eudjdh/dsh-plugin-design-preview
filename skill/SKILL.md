@@ -1,0 +1,124 @@
+---
+name: dsh-design-mockup
+description: Author self-contained HTML design mockups for the DSH Design Preview tab, including variant carousels and live design controls.
+---
+
+# Design mockups for DSH Design Preview
+
+Use this skill when the user asks for a UI mockup, a design draft, a landing-page concept, a component exploration, or several design variants to compare. The result is one self-contained HTML file that opens in DSH's right-side Design Preview tab with device frames, annotation, and optional live controls.
+
+Do not use it for production UI code, for pages that need a build step, or for previewing a running dev server.
+
+## File rules
+
+1. Write the file as `<name>.design.html` in the workspace. The `.design.html` suffix is what routes the file to the Design Preview tab; a plain `.html` file opens in the built-in HTML preview.
+2. Make it self-contained: inline `<style>` and `<script>`. The preview does not load sibling `.css` or `.js` files, CSS `url()` assets, ES-module relative imports, or runtime `fetch`.
+3. External resources are limited to the preview's allowlist:
+   - scripts: `https://cdn.tailwindcss.com`, `https://cdn.jsdelivr.net`, `https://unpkg.com`, `https://esm.sh`
+   - styles: `https://fonts.googleapis.com`, `https://cdn.jsdelivr.net`, `https://unpkg.com`
+   - fonts: `https://fonts.gstatic.com`
+   - images: any `https:` URL, `data:` or `blob:`
+   Network requests (`fetch`, XHR, WebSocket) are blocked. Use inline SVG, CSS gradients, or `data:` images instead of remote API data.
+4. Keep the file under 8 MB. UTF-8 only.
+5. A fragment is preferred: start with a single root element and no `<!doctype>`, `<html>`, `<head>`, or `<body>`. A complete document also works; the preview injects its own metadata and scripts into the head.
+6. Give the root a stable id (for example `id="login-mockup"`) and an `aria-label` describing the screen.
+
+## What to make
+
+- Design the full screen, not a wireframe: real copy, sensible spacing, a clear type scale, and at least the default/hover/active states of primary controls.
+- Use semantic elements (`header`, `nav`, `main`, `section`, `button`) and `aria-label` on icon-only controls.
+- Use realistic placeholder data; never leave `Lorem ipsum` unless the user asks for it.
+- Design for the DSH preview's device presets: 390×844 (mobile), 768×1024 (tablet), 1280×800 (desktop). Avoid horizontal overflow at 390 px.
+- Keep the page background intentional; the preview frames the document with a neutral canvas.
+
+## Themes
+
+The preview forces the used `color-scheme` from the DSH theme and exposes it as `data-dsh-theme="light|dark"` on `<html>`. Prefer one of:
+
+```css
+.card { background: light-dark(#ffffff, #17181c); color: light-dark(#181a20, #f2f3f5); }
+```
+
+```css
+[data-dsh-theme="dark"] .card { background: #17181c; }
+```
+
+Do not set `color-scheme: light dark` on a container to opt into both modes: the preview already forces the scheme, and an authored `light dark` would make the design follow the operating system instead. Do not rely on `@media (prefers-color-scheme)` either; the preview cannot override that media query.
+
+## Variant carousel
+
+When the user asks for several designs or directions, put them in one carousel instead of several files.
+
+```html
+<div class="viz-carousel" aria-label="Checkout designs">
+  <section data-variant="Compact" aria-label="Compact checkout">
+    <!-- one complete design -->
+  </section>
+  <section data-variant="Editorial" aria-label="Editorial checkout" hidden>
+    <!-- a meaningfully different design -->
+  </section>
+</div>
+```
+
+Rules:
+
+- One `.viz-carousel` root, one direct child per design, each with a unique short `data-variant` name.
+- Only the first child is visible; mark the others `hidden`. The preview supplies previous/next buttons, a counter, and a named picker at the bottom center. Do not write carousel JavaScript or navigation markup.
+- Make variants differ in layout and interaction, not only in color. Use stable names (`Compact`, `Editorial`), never numeric prefixes.
+- Give every variant the same stage height so switching does not move the controls.
+- Optional `data-previous-label` and `data-next-label` on the root localize the buttons.
+
+## Design controls
+
+The preview supplies a `Tweak` helper that binds controls to the properties of your own state object. It renders nothing itself; the preview draws the control panel. Always guard it so the file still works in a plain browser:
+
+```html
+<script>
+  const state = { radius: 18, accent: '#7c3aed', playing: true };
+  const player = document.getElementById('player');
+  function render() {
+    player.style.borderRadius = `${state.radius}px`;
+    player.style.setProperty('--accent', state.accent);
+    player.querySelector('button').textContent = state.playing ? 'Pause' : 'Play';
+  }
+  render();
+
+  if (globalThis.Tweak) {
+    const tweak = new Tweak({ container: player, onChange: render });
+    tweak.addSlider(state, 'radius', { label: 'Corner radius', min: 0, max: 40, unit: 'px' });
+    tweak.addColorPicker(state, 'accent', { label: 'Accent', reference: '--accent' });
+    tweak.addToggle(state, 'playing', { label: 'Playing' });
+  }
+</script>
+```
+
+- `new Tweak({ container, onChange })`: one instance per independently editable component. Group headings come from the container's `aria-label`.
+- `addSlider(object, property, { min, max, step = 1, unit?, label?, reference? })`
+- `addColorPicker(object, property, { label?, reference? })`
+- `addToggle(object, property, { label?, reference? })`
+- `addSelect(object, property, { options, label?, reference? })` — options are strings or `{ label, value }`.
+- The helper writes the property, then calls `onChange`; keep `onChange` a pure local render function.
+- Use at most 12 controls per component and 12 options per select.
+- Never build your own controls panel or wire host callbacks; that is the preview's job.
+
+## Host globals
+
+Optional, for artifacts that already target Codex's widget host:
+
+- `window.openai.theme` / `visualizationTheme`: `"light"` or `"dark"`.
+- `window.openai.widgetState` and `setWidgetState(next)`: small per-preview state. Keep it under 16 KiB.
+- `window.openai.sendFollowUpMessage({ prompt })`: asks the preview to put a message into the chat composer. Use it only from a deliberate user gesture.
+
+## Handing the file back
+
+After writing the file, tell the user the path and that it opens in the Design Preview tab. Do not paste the whole HTML into the conversation.
+
+## Checklist before finishing
+
+- [ ] File name ends with `.design.html`.
+- [ ] No relative assets, no runtime network calls.
+- [ ] Renders at 390 px without horizontal scrolling.
+- [ ] Dark and light both readable (`light-dark()` or `[data-dsh-theme]`).
+- [ ] Variants (if any) use `data-variant`, first visible, others `hidden`.
+- [ ] Tweak use is guarded by `if (globalThis.Tweak)`.
+- [ ] No carousel or control-panel JavaScript.

@@ -1,0 +1,83 @@
+/**
+ * Comment pins and selector re-anchoring.
+ *
+ * The host stores comments; the frame owns geometry. Every time comments
+ * change, or the document scrolls, the frame resolves each stored selector,
+ * redraws pins and reports which comments still match.
+ */
+import type { PostFrame } from '../../shared/protocol.ts'
+import type { ElementSnapshot, Rect } from '../../shared/types.ts'
+import type { Overlay } from './overlay.ts'
+import { rectOf, resolveElement } from './selector.ts'
+
+export interface PinComment {
+  readonly id: string
+  readonly selector: string
+  readonly snapshot?: ElementSnapshot
+}
+
+export interface Pins {
+  set(comments: readonly PinComment[]): void
+  /** Reposition after scroll, resize or a variant switch. */
+  refresh(): void
+  destroy(): void
+}
+
+/**
+ * Create the pin controller.
+ * @param overlay - overlay that draws the pins.
+ * @param post - frame-to-host sender.
+ * @returns the controller.
+ */
+export function createPins(overlay: Overlay, post: PostFrame): Pins {
+  let comments: readonly PinComment[] = []
+  const positions = new Map<string, Rect>()
+  let frame = 0
+
+  const draw = (): void => {
+    const items: { id: string; index: number; rect: Rect }[] = []
+    const results: { id: string; ok: boolean; rect?: Rect }[] = []
+    comments.forEach((comment, index) => {
+      const element = resolveElement(comment.selector, comment.snapshot)
+      if (!element) {
+        results.push({ id: comment.id, ok: false })
+        positions.delete(comment.id)
+        return
+      }
+      const rect = rectOf(element)
+      if (rect.w === 0 && rect.h === 0) {
+        // A zero-sized box usually means the element sits in a hidden carousel variant.
+        results.push({ id: comment.id, ok: true })
+        return
+      }
+      positions.set(comment.id, rect)
+      items.push({ id: comment.id, index: index + 1, rect })
+      results.push({ id: comment.id, ok: true, rect })
+    })
+    overlay.pins(items)
+    post({ v: 1, type: 'resolved', results })
+  }
+
+  const refresh = (): void => {
+    window.cancelAnimationFrame(frame)
+    frame = window.requestAnimationFrame(draw)
+  }
+
+  const onScroll = (): void => refresh()
+  window.addEventListener('scroll', onScroll, { capture: true, passive: true })
+  window.addEventListener('resize', onScroll, { passive: true })
+
+  return {
+    set(next) {
+      comments = next
+      refresh()
+    },
+    refresh,
+    destroy() {
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', onScroll)
+      window.cancelAnimationFrame(frame)
+      overlay.pins([])
+    },
+  }
+}

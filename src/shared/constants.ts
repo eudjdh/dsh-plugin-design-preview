@@ -1,0 +1,25 @@
+/** Stable identities shared by both halves and the frame bridge. */
+
+/** npm package name; also the Loader row name and the module id in the bundle. */
+export const PACKAGE_NAME = 'dsh-plugin-design-preview'
+
+/** Tab kind discriminator; `openResource(address, { kind })` names it. */
+export const DESIGN_KIND = 'design-preview'
+
+/** Locale namespace for all user-facing copy. */
+export const LOCALE_NS = 'designPreview'
+
+/** localStorage prefix for per-file comment stores. */
+export const COMMENT_STORAGE_PREFIX = 'dsh.designPreview.comments:'
+
+/** sessionStorage prefix for the per-file `window.openai.widgetState` shim. */
+export const WIDGET_STORAGE_PREFIX = 'dsh.designPreview.widget:'
+
+/** Maximum comments kept per file. */
+export const MAX_COMMENTS = 200
+
+/** Message-port handshake retry interval (ms). */
+export const HELLO_RETRY_MS = 250
+
+/** Stop retrying the handshake after this many attempts. */
+export const HELLO_MAX_ATTEMPTS = 40

@@ -1,0 +1,10 @@
+node_modules/
+.npm-cache/
+.npm-logs/
+.build/
+.test-home*/
+.test-artifacts/
+*.log
+.compat/
+.tooling/
+.pnpm-store/

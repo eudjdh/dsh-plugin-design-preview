@@ -1,0 +1,115 @@
+<div id="pricing-designs" style="
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color-scheme: light dark;
+  background: light-dark(#f4f5f7, #0d0f13);
+  color: light-dark(#16181d, #eef0f4);
+  min-height: 100vh; padding: 28px 20px 72px; box-sizing: border-box;
+">
+  <style>
+    #pricing-designs * { box-sizing: border-box; }
+    #pricing-designs .viz-carousel > [data-variant] { min-height: calc(100vh - 100px); }
+    #pricing-designs h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -0.03em; }
+    #pricing-designs .lede { margin: 0 0 22px; color: light-dark(#667085, #98a2b3); font-size: 13.5px; }
+    #pricing-designs .price { font-size: 30px; font-weight: 700; letter-spacing: -0.03em; }
+    #pricing-designs .price small { font-size: 12px; font-weight: 500; color: light-dark(#667085, #98a2b3); }
+    #pricing-designs .btn {
+      display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 14px;
+      border-radius: 9px; border: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600;
+      background: light-dark(#16181d, #f2f3f5); color: light-dark(#fff, #16181d);
+    }
+    #pricing-designs .btn.ghost { background: transparent; border: 1px solid light-dark(#d6d9e0, #323845); color: inherit; }
+    #pricing-designs .grid { display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    @media (max-width: 700px) { #pricing-designs .grid { grid-template-columns: 1fr; } }
+    #pricing-designs .card {
+      padding: 18px; border-radius: 14px; border: 1px solid light-dark(#e1e4ea, #262b35);
+      background: light-dark(#fff, #161a21); display: flex; flex-direction: column; gap: 10px;
+    }
+    #pricing-designs .card.best { border-color: light-dark(#6d5efc, #8f83ff); box-shadow: 0 0 0 1px light-dark(#6d5efc, #8f83ff) inset; }
+    #pricing-designs ul { margin: 6px 0 12px; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 12.5px; color: light-dark(#475467, #b6bfcd); }
+    #pricing-designs li::before { content: '✓'; color: light-dark(#12b76a, #32d583); margin-right: 7px; font-weight: 700; }
+    #pricing-designs .editorial { display: grid; gap: 18px; max-width: 760px; }
+    #pricing-designs .editorial-row {
+      display: grid; grid-template-columns: 1.2fr 1fr auto; gap: 16px; align-items: center;
+      padding: 18px 0; border-top: 1px solid light-dark(#e4e7ec, #262b35);
+    }
+    #pricing-designs .editorial-row:last-child { border-bottom: 1px solid light-dark(#e4e7ec, #262b35); }
+    #pricing-designs .eyebrow { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: light-dark(#98a2b3, #667085); }
+    #pricing-designs .compare { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    #pricing-designs .compare th, #pricing-designs .compare td { padding: 10px 8px; text-align: left; border-bottom: 1px solid light-dark(#e4e7ec, #262b35); }
+    #pricing-designs .compare th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: light-dark(#98a2b3, #667085); }
+    #pricing-designs .compare td:not(:first-child) { text-align: center; }
+  </style>
+
+  <div class="viz-carousel" aria-label="Pricing page designs" data-previous-label="Previous design" data-next-label="Next design">
+    <section data-variant="Cards" aria-label="Card pricing">
+      <p class="eyebrow">Design A</p>
+      <h1>Simple pricing that scales</h1>
+      <p class="lede">Three plans, no surprises. Switch or cancel any time.</p>
+      <div class="grid">
+        <div class="card">
+          <strong>Starter</strong>
+          <div class="price">$0 <small>/ month</small></div>
+          <ul><li>1 project</li><li>Community support</li><li>1 GB storage</li></ul>
+          <button class="btn ghost" type="button">Start free</button>
+        </div>
+        <div class="card best">
+          <strong>Team</strong>
+          <div class="price">$24 <small>/ seat</small></div>
+          <ul><li>Unlimited projects</li><li>Priority support</li><li>100 GB storage</li><li>Audit log</li></ul>
+          <button class="btn" type="button">Choose Team</button>
+        </div>
+        <div class="card">
+          <strong>Enterprise</strong>
+          <div class="price">Custom</div>
+          <ul><li>SSO and SCIM</li><li>Dedicated success</li><li>Unlimited storage</li></ul>
+          <button class="btn ghost" type="button">Talk to sales</button>
+        </div>
+      </div>
+    </section>
+
+    <section data-variant="Editorial" aria-label="Editorial pricing" hidden>
+      <div class="editorial">
+        <div>
+          <p class="eyebrow">Design B</p>
+          <h1>Pay for the work, not the seats</h1>
+          <p class="lede">A calm, editorial layout that leads with the value story.</p>
+        </div>
+        <div class="editorial-row">
+          <div><strong>Starter</strong><div class="lede" style="margin:4px 0 0">For a first project.</div></div>
+          <div class="price">$0</div>
+          <button class="btn ghost" type="button">Start</button>
+        </div>
+        <div class="editorial-row">
+          <div><strong>Team</strong><div class="lede" style="margin:4px 0 0">For squads shipping weekly.</div></div>
+          <div class="price">$24 <small>/ seat</small></div>
+          <button class="btn" type="button">Choose</button>
+        </div>
+        <div class="editorial-row">
+          <div><strong>Enterprise</strong><div class="lede" style="margin:4px 0 0">For regulated deployments.</div></div>
+          <div class="price">Custom</div>
+          <button class="btn ghost" type="button">Contact</button>
+        </div>
+      </div>
+    </section>
+
+    <section data-variant="Comparison" aria-label="Comparison table pricing" hidden>
+      <p class="eyebrow">Design C</p>
+      <h1>Compare every plan</h1>
+      <p class="lede">A dense table for buyers who want the details first.</p>
+      <table class="compare">
+        <thead>
+          <tr><th>Feature</th><th>Starter</th><th>Team</th><th>Enterprise</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Projects</td><td>1</td><td>Unlimited</td><td>Unlimited</td></tr>
+          <tr><td>Storage</td><td>1 GB</td><td>100 GB</td><td>Unlimited</td></tr>
+          <tr><td>SSO</td><td>—</td><td>—</td><td>Included</td></tr>
+          <tr><td>Audit log</td><td>—</td><td>Included</td><td>Included</td></tr>
+          <tr><td>Support</td><td>Community</td><td>Priority</td><td>Dedicated</td></tr>
+          <tr><td>Price</td><td>$0</td><td>$24 / seat</td><td>Custom</td></tr>
+        </tbody>
+      </table>
+      <p style="margin-top:18px"><button class="btn" type="button">Start a trial</button></p>
+    </section>
+  </div>
+</div>
