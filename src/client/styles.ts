@@ -155,6 +155,7 @@ export const DESIGN_CSS = `
   display: flex;
   align-items: flex-start;
   justify-content: center;
+  justify-content: safe center;
   padding: 20px;
   background:
     radial-gradient(circle at 1px 1px, var(--dp-border) 1px, transparent 0) 0 0 / 12px 12px,
@@ -465,6 +466,66 @@ export const DESIGN_CSS = `
   background: var(--dsw-alias-scrollbar-thumb, rgba(0, 0, 0, 0.18));
   border-radius: 999px;
 }
+
+/* Inline design card rendered inside a design-preview Markdown fence. */
+.dp-card {
+  display: flex;
+  flex-direction: column;
+  height: 440px;
+  max-height: 75vh;
+  margin: 10px 0;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.16));
+  border-radius: var(--dsw-radius-lg, 12px);
+  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  color: var(--dsw-alias-label-primary, #1b1d22);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.dp-card.is-expanded { height: min(75vh, 900px); }
+.dp-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.09));
+  background: var(--dsw-alias-bg-layer-2, #f4f5f7);
+}
+.dp-card-title {
+  max-width: 42%;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dp-card-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary, #8b909b);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dp-card-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.16));
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, #5b616e);
+  cursor: pointer;
+  font-size: 12px;
+}
+.dp-card-btn:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.055)); }
+.dp-card > .dp-root { flex: 1 1 auto; min-height: 0; height: auto; border-radius: 0; }
+.dp-card .dp-toolbar { flex-wrap: wrap; row-gap: 4px; }
+.dp-card .dp-toolbar-spacer { min-width: 4px; }
 
 @media (max-width: 430px) {
   .dp-stage { padding: 12px; }

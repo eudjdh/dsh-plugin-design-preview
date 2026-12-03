@@ -8,6 +8,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { addressBasename } from '../shared/address'
 import { DESIGN_KIND, PACKAGE_NAME } from '../shared/constants'
+import { makeDesignFence } from './DesignCard'
 import { makeDesignTab } from './DesignTab'
 import { makeMenuItem } from './MenuItem'
 import { asDesignContext } from './platform'
@@ -72,6 +73,15 @@ export function apply(ctx: Context): void {
     design.slots.register(
       { name: 'sidebar.right.tab.menu.item', id: 'design-preview.open', order: 50 },
       makeMenuItem(design),
+    ),
+  )
+
+  // Inline card: a `design-preview` fence in the assistant's reply, rendered by
+  // the Chat view's language-keyed fence layer. The slot exists on DSH 0.2.2+.
+  design.slots.inject('conversation.chat.markdown.fence', () =>
+    design.slots.register(
+      { name: 'conversation.chat.markdown.fence', key: 'design-preview', id: `${PACKAGE_NAME}/fence` },
+      makeDesignFence(design),
     ),
   )
 }

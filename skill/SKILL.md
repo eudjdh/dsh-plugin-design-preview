@@ -1,6 +1,6 @@
 ---
 name: dsh-design-mockup
-description: Author self-contained HTML design mockups for the DSH Design Preview tab, including variant carousels and live design controls.
+description: Author self-contained HTML design mockups (with variant carousels and live design controls) and show them inline in the chat via a design-preview fence, or in the DSH Design Preview tab.
 ---
 
 # Design mockups for DSH Design Preview
@@ -110,9 +110,25 @@ Optional, for artifacts that already target Codex's widget host:
 - `window.openai.widgetState` and `setWidgetState(next)`: small per-preview state. Keep it under 16 KiB.
 - `window.openai.sendFollowUpMessage({ prompt })`: asks the preview to put a message into the chat composer. Use it only from a deliberate user gesture.
 
+## Show it in the reply
+
+The design can appear inside your answer as a card. After writing the file, append a `design-preview` fence naming its workspace-relative path:
+
+````
+```design-preview
+path: design/login.design.html
+```
+````
+
+- The fence body is the path; optional `title: ...` and `height: 360-900` lines are allowed, or a JSON object with `path`, `title`, `height`.
+- Use the path relative to the workspace root (the same path you wrote), not an absolute path and not the HTML.
+- Keep the fence on its own block; the rest of the reply is normal Markdown.
+- The card renders the same device frame, annotation, comments, design controls and Send to chat as the Design Preview tab. The tab remains available when the user opens the file directly.
+- An invalid fence body renders as a plain code block; a valid path to a missing file renders an error card with Retry. Verify the path before answering.
+
 ## Handing the file back
 
-After writing the file, tell the user the path and that it opens in the Design Preview tab. Do not paste the whole HTML into the conversation.
+After writing the file, append the `design-preview` fence above so the design appears in the reply, and tell the user the path. Do not paste the whole HTML into the conversation.
 
 ## Checklist before finishing
 
@@ -123,3 +139,4 @@ After writing the file, tell the user the path and that it opens in the Design P
 - [ ] Variants (if any) use `data-variant`, first visible, others `hidden`.
 - [ ] Tweak use is guarded by `if (globalThis.Tweak)`.
 - [ ] No carousel or control-panel JavaScript.
+- [ ] The reply includes a `design-preview` fence with the file path.

@@ -44,6 +44,20 @@ export function parseFileAddress(address: string): FileRef | undefined {
   return { sessionId, path, address }
 }
 
+function encodeSegment(segment: string): string {
+  return encodeURIComponent(segment).replace(/%3A/gi, ':')
+}
+
+/**
+ * Build a `file` resource address for a Session and a workspace or absolute path.
+ * @param sessionId - authorizing Session identity.
+ * @param path - path to encode; leading slashes become empty segments.
+ * @returns the `dsh-resource://file/...` address.
+ */
+export function fileAddressOf(sessionId: string, path: string): string {
+  return `${FILE_PREFIX}session/${encodeSegment(sessionId)}/${path.split('/').map(encodeSegment).join('/')}`
+}
+
 /** Basename of a raw address, decoded for display. */
 export function addressBasename(address: string): string {
   const clean = address.split(/[?#]/, 1)[0] ?? address

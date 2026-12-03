@@ -2,6 +2,9 @@
 
 export const en = {
   'tab.title': 'Design preview',
+  'card.expand': 'Expand',
+  'card.collapse': 'Collapse',
+  'card.openTab': 'Open in sidebar',
   'menu.openAsDesign': 'Open as design preview',
   'menu.openAsDesignHint': 'Preview this HTML file with device frames and annotations',
 
@@ -79,6 +82,9 @@ export const en = {
 
 export const zh: Record<keyof typeof en, string> = {
   'tab.title': '设计稿预览',
+  'card.expand': '展开',
+  'card.collapse': '收起',
+  'card.openTab': '在右栏打开',
   'menu.openAsDesign': '以设计稿预览打开',
   'menu.openAsDesignHint': '用设备框和标注预览这个 HTML 文件',
 

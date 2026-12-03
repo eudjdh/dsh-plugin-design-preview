@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   addressBasename,
   commentKeyOf,
+  fileAddressOf,
   isDesignPath,
   isHtmlFileAddress,
   parseFileAddress,
@@ -60,5 +61,27 @@ describe('commentKeyOf', () => {
   it('prefers the absolute path so sessions share comments', () => {
     expect(commentKeyOf('/w/a.design.html', 'dsh-resource://x')).toBe('abs:/w/a.design.html')
     expect(commentKeyOf(undefined, 'dsh-resource://x')).toBe('addr:dsh-resource://x')
+  })
+})
+
+describe('fileAddressOf', () => {
+  it('round-trips a relative path', () => {
+    const address = fileAddressOf('s1', 'design/login.design.html')
+    expect(address).toBe('dsh-resource://file/session/s1/design/login.design.html')
+    expect(parseFileAddress(address)?.path).toBe('design/login.design.html')
+  })
+
+  it('round-trips an absolute path and encodes spaces', () => {
+    const address = fileAddressOf('s1', '/home/tom/my designs/a b.design.html')
+    expect(address).toContain('my%20designs')
+    expect(parseFileAddress(address)).toEqual({
+      sessionId: 's1',
+      path: '/home/tom/my designs/a b.design.html',
+      address,
+    })
+  })
+
+  it('keeps a literal colon', () => {
+    expect(parseFileAddress(fileAddressOf('s1', 'C:/work/a.html'))?.path).toBe('C:/work/a.html')
   })
 })

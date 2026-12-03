@@ -15,7 +15,7 @@ export const SKILL_NAME = 'dsh-design-mockup'
 
 /** Routing description shown in the model's skill catalog. */
 export const SKILL_DESCRIPTION =
-  'Author self-contained HTML design mockups (with variant carousels and live design controls) for the DSH Design Preview tab.'
+  'Author self-contained HTML design mockups (with variant carousels and live design controls) and show them inline in the chat via a design-preview fence, or in the DSH Design Preview tab.'
 
 /**
  * Register the embedded skill when the composition has a skill registry.
