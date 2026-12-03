@@ -23,16 +23,16 @@ chat composer as one instruction.
 
 ## Install
 
-The plugin is distributed as a private Git repository. `dsh plugin add`
-installs the package and selects its bundle; this wrapper also verifies the
-selection:
+The repository is public. Install the tagged release from GitHub; `dsh plugin
+add` installs the package and selects its bundle, and this wrapper also verifies
+the selection:
 
 ```bash
 corepack enable pnpm
 
-# From a git tag
+# From the release tag
 node scripts/install.mjs --profile web \
-  --spec "git+ssh://git@github.com/<you>/dsh-plugin-design-preview.git#v0.3.0"
+  --spec "git+https://github.com/eudjdh/dsh-plugin-design-preview.git#v0.3.0"
 
 # Or from a local checkout while developing
 node scripts/install.mjs --profile web \
@@ -43,8 +43,8 @@ The script runs `dsh plugin --profile web add <spec>` and ensures the package is
 listed in `dsh.profile.bundles` in `$DSH_HOME/profiles/web/package.json`.
 Restart `dsh web` once; later changes hot-reload.
 
-Private repositories must be installed from the CLI: the Web install dialog runs
-the package manager in a scrubbed environment and usually has no SSH agent.
+Git-based installs must run from the CLI: the Web install dialog runs the
+package manager in a scrubbed environment.
 
 ## Use
 

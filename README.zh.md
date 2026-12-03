@@ -15,14 +15,14 @@ DSH Web 的设计稿预览插件：设计稿会作为**对话回复里的内嵌�
 
 ## 安装
 
-插件通过私有 Git 仓库分发。`dsh plugin add` 会安装依赖并选中 bundle；这个脚本负责执行并校验选中结果：
+仓库已公开。直接从 GitHub 的 release tag 安装；`dsh plugin add` 会安装依赖并选中 bundle，这个脚本负责执行并校验选中结果：
 
 ```bash
 corepack enable pnpm
 
-# 从 tag 安装
+# 从 release tag 安装
 node scripts/install.mjs --profile web \
-  --spec "git+ssh://git@github.com/<you>/dsh-plugin-design-preview.git#v0.3.0"
+  --spec "git+https://github.com/eudjdh/dsh-plugin-design-preview.git#v0.3.0"
 
 # 或本地开发时用 link
 node scripts/install.mjs --profile web \
@@ -33,7 +33,7 @@ node scripts/install.mjs --profile web \
 `$DSH_HOME/profiles/web/package.json` 的 `dsh.profile.bundles` 中。重启一次
 `dsh web`，之后改动会热更新。
 
-私有仓库请用 CLI 安装：Web 端的安装对话框在净化环境里运行包管理器，通常拿不到 SSH agent。
+基于 git 的安装请用 CLI：Web 端的安装对话框在净化环境里运行包管理器。
 
 ## 使用
 

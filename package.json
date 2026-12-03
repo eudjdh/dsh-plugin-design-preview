@@ -4,6 +4,14 @@
   "description": "Design mockup preview for DSH: device frames, annotations, and Codex-compatible design controls",
   "license": "MIT",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/eudjdh/dsh-plugin-design-preview.git"
+  },
+  "homepage": "https://github.com/eudjdh/dsh-plugin-design-preview#readme",
+  "bugs": {
+    "url": "https://github.com/eudjdh/dsh-plugin-design-preview/issues"
+  },
   "type": "module",
   "main": "lib/index.js",
   "files": [
