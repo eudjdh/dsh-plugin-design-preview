@@ -1,14 +1,15 @@
 # dsh-plugin-design-preview
 
-DSH Web 右栏的设计稿预览插件：设备框、元素标注，以及兼容 Codex 的变体轮播和设计控件。
+DSH Web 的设计稿预览插件：设计稿会作为**对话回复里的内嵌卡片**出现，带设备框、元素标注，以及兼容 Codex 的变体轮播和设计控件；右栏的标签页保留为直接打开文件时的兜底。
 
-写一个自包含的 `*.design.html`，像审阅截图一样审阅设计稿——点选元素、留下批注，然后把整份意见一次填进聊天输入框。
+内置示例是 **Aurora 星图 · 运营看板**：左侧导航、KPI 卡、收入趋势、渠道占比、订单表和团队动态，带 **21 个实时 Tweak 控件**。写一个自包含的 `*.design.html`，让 Agent 展示它，然后像审阅截图一样在回复里审阅——点选元素、留下批注，再把整份意见一次填进聊天输入框。
 
-![设计稿预览](docs/images/design-preview.png)
+![Aurora 星图 · 运营看板](docs/images/design-preview.png)
 
 ## 环境要求
 
-- DSH Web `0.2.1-rc.3`（插件声明 `engines.dsh: ">=0.2.1-rc.3 <0.3.0-0"`）。
+- DSH Web `0.2.2-rc.5` 或更新版本（插件声明 `engines.dsh: ">=0.2.2-rc.5 <0.3.0-0"`）。
+  对话内卡片使用 0.2.2 新增的 `conversation.chat.markdown.fence`；在 0.2.1 上围栏只会显示为普通代码块。
 - `pnpm`（`corepack enable pnpm`）。
 - Chromium 内核浏览器。
 
@@ -21,7 +22,7 @@ corepack enable pnpm
 
 # 从 tag 安装
 node scripts/install.mjs --profile web \
-  --spec "git+ssh://git@github.com/<you>/dsh-plugin-design-preview.git#v0.1.0"
+  --spec "git+ssh://git@github.com/<you>/dsh-plugin-design-preview.git#v0.3.0"
 
 # 或本地开发时用 link
 node scripts/install.mjs --profile web \
@@ -36,22 +37,42 @@ node scripts/install.mjs --profile web \
 
 ## 使用
 
-1. 让 Agent 写一份设计稿，它会生成 `login.design.html`（内置 skill 会教它格式）。
-2. 在「工作区文件」里点击，或从交付卡片打开。以 `.design.html` 结尾的文件会进入「设计稿预览」。
-3. 审阅：
+示例文件是 [`designs/aurora-dashboard.design.html`](designs/aurora-dashboard.design.html)。可以让 Agent 展示这个文件，或让它按同样的风格写一份新的。
+
+1. 让 Agent 写一份设计稿；它会在回复末尾追加一个 `design-preview` 围栏，卡片就直接出现在回复里（内置 skill 会教它格式）。
+2. 在回复里审阅这张卡片：
    - **设备**：铺满 / 390×844 / 768×1024 / 1280×800，支持缩放和适配宽度。
    - **标注**：点击元素添加批注，Esc 退出。
    - **批注**：编辑、定位、删除；按文件持久化。
-   - **设计控件**：设计稿用 `Tweak` 声明的滑块、颜色、开关和下拉。
+   - **设计控件**：Tweak 面板。Aurora 示例声明了 3 组共 21 个控件：
+     - **页面外观**：主题色、圆角、界面密度、字号缩放、卡片风格、侧栏、团队动态、主视觉渐变、指标迷你图。
+     - **收入趋势**：图表类型（面积/柱状/折线）、时间范围（7/30/90 天）、图表高度、目标线、网格、图表色、图例。
+     - **最近订单**：显示行数、行密度、客户头像、来源列、订单状态筛选。
    - **发送到对话**：按钮在批注面板底部，点击后把整理好的 Markdown 填入聊天输入框。
-4. 普通 `.html` 仍走内置预览；在 Tab 的右键菜单里选「以设计稿预览打开」即可切到本插件。
+   - **展开**：把卡片放大到视口的 75%，再点一次收起。
+3. 同一个文件也可以直接在右栏的「设计稿预览」标签里打开（兜底）。普通 `.html` 仍走内置预览；在该 Tab 的右键菜单里选「以设计稿预览打开」即可切到本插件。
+
+### 对话内卡片
+
+卡片由助手回复里的 `design-preview` 围栏渲染。Aurora 示例用的是：
+
+````
+```design-preview
+path: designs/aurora-dashboard.design.html
+title: Aurora 星图 · 运营看板
+```
+````
+
+围栏正文是相对工作区根目录的路径；也可以写可选的 `title: ...`、`height: 360-900`，或一个带 `path`、`title`、`height` 的 JSON 对象。围栏正文不是工作区 `.html` 路径时退回普通代码块；路径合法但文件不存在时，卡片显示带「重试」的错误。卡片属于回复的一部分，所以刷新、恢复和 fork 都会从会话日志里还原它；窗口重新获得焦点时卡片会重读文件，工具栏里也有「重新加载」。
+
+卡片的宽度就是对话列宽度。展开只增加高度、不增加宽度——需要更宽时请收起右侧栏，或点卡片头部的「在右栏打开」用完整的「设计稿预览」标签查看。
 
 ### 设计稿可以用的东西
 
 - 自包含 HTML/CSS/JS；片段（不带 `<html>`）或完整文档都行。
 - 白名单 CDN：`cdn.tailwindcss.com`、`cdn.jsdelivr.net`、`unpkg.com`、`esm.sh`、`fonts.googleapis.com`、`fonts.gstatic.com`。
-- `.viz-carousel` + `data-variant` 子元素——前后按钮、计数、命名选择器由预览提供。
-- `new Tweak({ container, onChange })`——设计稿只声明控件，面板由预览渲染。
+- `.viz-carousel` + `data-variant` 子元素——前后按钮、计数、命名选择器由预览提供（Aurora 示例没有用轮播，功能仍可用）。
+- `new Tweak({ container, onChange })`——设计稿只声明控件，面板由预览渲染。Aurora 示例用了 3 组 21 个控件，覆盖页面外观、实时图表和表格筛选。
 - `window.openai`——`theme`、`widgetState`/`setWidgetState`、`sendFollowUpMessage`、`openExternal`。
 
 ### 不做什么
@@ -59,6 +80,7 @@ node scripts/install.mjs --profile web \
 - 不加载同目录的 `.css`/`.js`、CSS `url()` 资源、ES module 相对导入或运行时 `fetch`。检测到相对资源会提示，并可一键切到内置 HTML 预览。
 - 不预览 dev server / localhost，不做浏览器自动化，不截图。
 - 超过 32 MiB 的文件拒绝读取；非 UTF-8 会明确报错。
+- 对话内卡片只读取围栏指向的工作区 HTML 文件，不会把设计稿粘进消息，也不会执行围栏里的其他内容。
 
 ### 主题
 
@@ -68,11 +90,11 @@ node scripts/install.mjs --profile web \
 
 ### 语言
 
-预览自身的界面——工具条、面板、横幅、Toast 和反馈模板——默认 **中文**，可在工具条最右侧的语言选择器切换为 English，选择按浏览器保存。设计稿通过 `Tweak` 提供的标签（`aria-label`、控件标签、下拉选项）属于设计内容，保持作者写法；生成时请使用用户的语言。
+预览自身的界面——工具条、面板、横幅、Toast、对话内卡片的头部和反馈模板——默认 **中文**，可在工具条最右侧的语言选择器切换为 English，选择按浏览器保存。设计稿通过 `Tweak` 提供的标签（`aria-label`、控件标签、下拉选项）属于设计内容，保持作者写法；生成时请使用用户的语言。
 
 ## 安全
 
-设计稿是不可信内容。它在 `sandbox="allow-scripts"`（没有 `allow-same-origin`）的
+设计稿是不可信内容。`design-preview` 围栏只提供一个工作区路径，文件通过 Session 授权的 workspace-files Remote 读取。设计稿在 `sandbox="allow-scripts"`（没有 `allow-same-origin`）的
 iframe 里运行，拿不到应用 DOM、cookie、存储或 DSH API。CSP 只放行白名单 CDN，并设置
 `connect-src 'none'`，因此帧内没有 `fetch`、XHR 或 WebSocket 出网。插件本身不向任何地方发送数据。
 
@@ -89,21 +111,24 @@ npm test
 npm run e2e          # 用临时 profile 跑无头端到端
 ```
 
+e2e 会把 `designs/aurora-dashboard.design.html` 复制到临时工作区，并生成一个小的轮播测试文件；跑完会删除这两个临时文件。`fixtures/plain.html` 以及 `bad`/`full`/`relative` 是边界测试输入，不是示例。
+
 `lib/` 是刻意提交的：Git 依赖由 pnpm 安装，而 pnpm 会拦截依赖的构建脚本，所以仓库必须自带构建产物。**不要**加 `prepare` 脚本。
 
 ### 适配新的 DSH
 
 ```bash
-node scripts/check-dsh.mjs --version 0.2.2
+node scripts/check-dsh.mjs --version 0.2.2-rc.5
 ```
 
 脚本把目标版本的类型包装进 `.compat/`，跑类型检查和单测，能发现服务、slot、签名的重命名；之后按计划里的运行时清单走一遍：
 
-1. 打开一个 `*.design.html`，确认渲染与刷新；
-2. 打开普通 `.html`，用「以设计稿预览打开」；
-3. 标注一个元素并发送反馈；
-4. 切换明暗，确认 `light-dark()` 设计稿跟随；
-5. 新会话里确认 `dsh-design-mockup` skill 出现。
+1. 让 Agent 写一份设计稿，确认回复里出现 `design-preview` 卡片；
+2. 直接打开一个 `*.design.html`，确认右栏标签兜底；
+3. 打开普通 `.html`，用「以设计稿预览打开」；
+4. 在两种承载面里各标注一个元素并发送反馈；
+5. 切换明暗，确认 `light-dark()` 设计稿跟随；
+6. 新会话里确认 `dsh-design-mockup` skill 出现。
 
 契约变了，改动应集中在 `src/client/platform.ts` 或 `src/client/bridge/`。
 

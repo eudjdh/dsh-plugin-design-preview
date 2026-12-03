@@ -1,18 +1,23 @@
 # dsh-plugin-design-preview
 
-A design-mockup preview for the DSH Web UI: device frames, element annotations,
-and Codex-compatible variant carousels and design controls, inside the right
-sidebar.
+A design-mockup preview for the DSH Web UI: the design appears inside the
+assistant's reply as an inline card, with device frames, element annotations, and
+Codex-compatible variant carousels and design controls. The right-sidebar tab
+remains a fallback when a file is opened directly.
 
-Write a self-contained `*.design.html` file, open it, and review the design the
-way you would review a screenshot — pick an element, leave a comment, and send
-the whole review into the chat composer as one instruction.
+The bundled example is the **Aurora 星图 operations dashboard** — navigation, KPI
+cards, a revenue chart, channel breakdown, orders and an activity feed, with 21
+live Tweak controls. Write a self-contained `*.design.html`, ask the agent to
+show it, and review the design in the reply the way you would review a
+screenshot — pick an element, leave a comment, and send the whole review into the
+chat composer as one instruction.
 
-![Design preview](docs/images/design-preview.png)
+![Aurora operations dashboard](docs/images/design-preview.png)
 
 ## Requirements
 
-- DSH Web on `0.2.1-rc.3` (the plugin declares `engines.dsh: ">=0.2.1-rc.3 <0.3.0-0"`).
+- DSH Web on `0.2.2-rc.5` or newer (the plugin declares `engines.dsh: ">=0.2.2-rc.5 <0.3.0-0"`).
+  The inline card uses the `conversation.chat.markdown.fence` slot added in 0.2.2; on 0.2.1 the fence shows as a plain code block.
 - `pnpm` for the profile install (`corepack enable pnpm`).
 - A Chromium-based browser for the DSH Web UI.
 
@@ -27,7 +32,7 @@ corepack enable pnpm
 
 # From a git tag
 node scripts/install.mjs --profile web \
-  --spec "git+ssh://git@github.com/<you>/dsh-plugin-design-preview.git#v0.1.0"
+  --spec "git+ssh://git@github.com/<you>/dsh-plugin-design-preview.git#v0.3.0"
 
 # Or from a local checkout while developing
 node scripts/install.mjs --profile web \
@@ -43,19 +48,53 @@ the package manager in a scrubbed environment and usually has no SSH agent.
 
 ## Use
 
-1. Ask the agent for a design; it writes `login.design.html` (the bundled skill
-   teaches it the format).
-2. Click the file in **Workspace files**, or open it from a deliverable card.
-   Files ending in `.design.html` open in **Design preview**.
-3. Review it:
+The example is [`designs/aurora-dashboard.design.html`](designs/aurora-dashboard.design.html).
+Ask the agent to show that file, or ask for a new design in the same style.
+
+1. Ask the agent for a design; it writes the file and appends a `design-preview`
+   fence, so the card appears in its reply (the bundled skill teaches it the
+   format).
+2. Review the card in the reply:
    - **Device** — fill, 390×844, 768×1024, 1280×800; zoom and fit-to-width.
    - **Annotate** — click an element to pin a comment. Esc leaves the mode.
    - **Comments** — edit, locate and delete comments; they persist per file.
-   - **Design controls** — sliders, colors, toggles and selects declared by the
-     design through `Tweak`.
+   - **Design controls** — the Tweak panel. The Aurora example declares 21
+     controls in three groups:
+     - **页面外观** — accent, radius, density, font scale, card style, sidebar,
+       activity feed, hero gradient and sparklines.
+     - **收入趋势** — chart type (area/bar/line), time range (7/30/90 days),
+       height, goal line, grid, chart color and legend.
+     - **最近订单** — row count, row density, avatars, source column and status
+       filter.
    - **Send to chat** — the button at the bottom of the comments panel inserts a Markdown review into the composer.
-4. Any other `.html` file keeps the built-in preview; use the tab's context menu
-   → **Open as design preview** to view it here instead.
+   - **Expand** — grow the card to 75% of the viewport; collapse it back.
+3. The same file also opens in **Design preview** in the right sidebar, a
+   fallback when a file is opened directly. Any other `.html` file keeps the
+   built-in preview; use that tab's context menu → **Open as design preview** to
+   view it here instead.
+
+### Inline card
+
+The card is rendered by a `design-preview` Markdown fence in the assistant's
+reply. The bundled example uses:
+
+````
+```design-preview
+path: designs/aurora-dashboard.design.html
+title: Aurora 星图 · 运营看板
+```
+````
+
+The body is the workspace-relative path. Optional `title: ...` and
+`height: 360-900` lines are allowed, or a JSON object with `path`, `title` and
+`height`. A body that is not a workspace `.html` path falls back to a plain code
+block; a valid path to a missing file renders an error card with Retry. The card
+is part of the reply, so reload, resume and fork restore it from the Session log.
+It re-reads the file when the window regains focus and has a Reload button.
+
+The card is as wide as the conversation column. Expanding adds height, not width;
+close the right sidebar to widen the chat, or use the header's open-in-sidebar
+action to view the same file in the full Design Preview tab.
 
 ### What a design may use
 
@@ -64,9 +103,11 @@ the package manager in a scrubbed environment and usually has no SSH agent.
 - CDN assets from the allowlist: `cdn.tailwindcss.com`, `cdn.jsdelivr.net`,
   `unpkg.com`, `esm.sh`, `fonts.googleapis.com`, `fonts.gstatic.com`.
 - `.viz-carousel` with `data-variant` children — the preview supplies the
-  previous/next controls, counter and named picker.
+  previous/next controls, counter and named picker. (The Aurora example does not
+  use a carousel; the feature is still available.)
 - `new Tweak({ container, onChange })` — the preview renders the panel; the
-  design only declares controls.
+  design only declares controls. The Aurora example uses three groups and 21
+  controls, including a live revenue chart, table filters and the page chrome.
 - `window.openai` — `theme`, `widgetState`/`setWidgetState`,
   `sendFollowUpMessage`, `openExternal`.
 
@@ -77,6 +118,8 @@ the package manager in a scrubbed environment and usually has no SSH agent.
   one-click switch to the built-in HTML preview.
 - No dev-server or localhost preview, no browser automation, no screenshots.
 - Files above 32 MiB are refused; invalid UTF-8 is reported.
+- The inline card reads an existing workspace HTML file named by the fence; it
+  does not paste the design into the message or execute any other fence body.
 
 ### Theme
 
@@ -88,18 +131,20 @@ follows the operating system — so designs should use `light-dark()` or
 
 ### Language
 
-The preview's own chrome — toolbar, panels, banners, toasts and the feedback
-template — defaults to **Chinese** and can be switched to English with the
-language selector at the right edge of the toolbar. The choice is stored per
+The preview's own chrome — toolbar, panels, banners, toasts, the inline card's
+header and the feedback template — defaults to **Chinese** and can be switched to
+English with the language selector at the right edge of the toolbar. The choice is stored per
 browser. Labels a design supplies through `Tweak` (`aria-label`, control labels,
 select options) are design content and stay as authored; write them in the
 user's language.
 
 ## Security
 
-Design documents are untrusted content. They run in an iframe with
-`sandbox="allow-scripts"` (no `allow-same-origin`), so they cannot reach the
-application DOM, cookies, storage or DSH APIs. A CSP restricts them to the CDN
+Design documents are untrusted content. A `design-preview` fence only names a
+workspace path; the file is read through the Session's authorized workspace-files
+Remote. The document runs in an iframe with `sandbox="allow-scripts"` (no
+`allow-same-origin`), so it cannot reach the application DOM, cookies, storage or
+DSH APIs. A CSP restricts them to the CDN
 allowlist and sets `connect-src 'none'`, so no `fetch`, XHR or WebSocket leaves
 the frame. The plugin itself sends nothing anywhere.
 
@@ -117,6 +162,11 @@ npm test
 npm run e2e          # headless end-to-end against a throwaway profile
 ```
 
+The e2e copies `designs/aurora-dashboard.design.html` into its throwaway
+workspace and generates a small carousel fixture; both temporary files are
+removed afterwards. `fixtures/plain.html` and the `bad`/`full`/`relative`
+fixtures are edge-case test inputs, not examples.
+
 `lib/` is committed on purpose: a Git dependency is installed with pnpm, which
 blocks dependency build scripts, so the repository must ship its build output.
 Never add a `prepare` script.
@@ -124,18 +174,19 @@ Never add a `prepare` script.
 ### Compatibility with a new DSH
 
 ```bash
-node scripts/check-dsh.mjs --version 0.2.2
+node scripts/check-dsh.mjs --version 0.2.2-rc.5
 ```
 
 The script installs that version's published type packages into `.compat/` and
 runs the type check and unit tests against them. It catches renamed services,
 slots and signatures; then run the runtime checklist from the plan:
 
-1. open a `*.design.html` and check rendering and refresh;
-2. open a plain `.html` and use **Open as design preview**;
-3. annotate one element and send feedback;
-4. toggle the app theme and check a `light-dark()` design;
-5. start a new session and confirm the `dsh-design-mockup` skill is listed.
+1. ask for a design and confirm the `design-preview` card appears in the reply;
+2. open a `*.design.html` directly and check the sidebar tab fallback;
+3. open a plain `.html` and use **Open as design preview**;
+4. annotate one element in both surfaces and send feedback;
+5. toggle the app theme and check a `light-dark()` design;
+6. start a new session and confirm the `dsh-design-mockup` skill is listed.
 
 If a contract changed, the fix belongs in `src/client/platform.ts` or
 `src/client/bridge/`.

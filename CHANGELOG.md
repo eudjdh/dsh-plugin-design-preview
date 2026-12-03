@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.3.0 — 2026-12-03
+
+- The design preview now renders **inside the assistant's chat reply** as an
+  inline card, driven by a `design-preview` Markdown fence that names the
+  workspace HTML file. The card is part of the message, so reload, resume and
+  fork restore it from the Session log.
+- The card reuses the same preview surface as the tab: device frame, zoom,
+  annotation, per-file comments, design controls, Send to chat and the zh/en
+  switch. It expands to 75% of the viewport.
+- The embedded `dsh-design-mockup` skill now appends the `design-preview` fence
+  after writing the file, so the model shows the design in its reply.
+- The right-sidebar **Design preview** tab is kept as a fallback for direct file
+  opens; `.design.html` still claims the extension band.
+- DSH 0.2.2+ (the card uses `conversation.chat.markdown.fence`); the
+  devDependencies and `engines.dsh` moved to `0.2.2-rc.5`, and
+  `@deepseek-ai/cordis` to `~4.1.0`.
+- Fence bodies accept a bare workspace path, `path:`/`title:`/`height:` lines, or
+  the same keys as JSON; an invalid body falls back to the plain code block.
+- The bundled example is the **Aurora 星图 operations dashboard**
+  (`designs/aurora-dashboard.design.html`): navigation, KPI cards, a live
+  revenue chart, channel breakdown, orders and an activity feed, with 21 Tweak
+  controls across page chrome, the chart and the orders table. The three
+  previous demo designs are removed, and the README tutorial and screenshot
+  follow the new example.
+- The e2e copies the example into its throwaway workspace and generates a small
+  carousel fixture, then removes both temporary files.
+
 ## 0.2.0 — 2026-12-01
 
 - The plugin's own UI now defaults to **Chinese** and has a persisted 中文/English

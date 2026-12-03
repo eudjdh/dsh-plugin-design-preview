@@ -8,3 +8,5 @@ node_modules/
 .compat/
 .tooling/
 .pnpm-store/
+fixtures/aurora-dashboard.design.html
+fixtures/carousel.design.html

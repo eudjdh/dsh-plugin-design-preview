@@ -1,0 +1,938 @@
+<style>
+  html, body { margin: 0; padding: 0; }
+  #aurora-app {
+    --bg: light-dark(#f3f5fa, #0a0c11);
+    --surface: light-dark(#ffffff, #141821);
+    --surface-2: light-dark(#f7f8fc, #1b202b);
+    --surface-3: light-dark(#eef1f7, #232a37);
+    --text: light-dark(#14161c, #eef1f8);
+    --muted: light-dark(#5f6675, #9aa3b5);
+    --faint: light-dark(#8b92a2, #707a8e);
+    --line: light-dark(#e5e8f0, #262d3a);
+    --line-2: light-dark(#d4d9e4, #343d4e);
+    --accent: #6c5ce7;
+    --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
+    --chart-accent: #16b8a6;
+    --ok: light-dark(#0f8a5f, #4bd6a4);
+    --ok-soft: color-mix(in srgb, var(--ok) 14%, transparent);
+    --warn: light-dark(#a06a12, #efc36a);
+    --warn-soft: color-mix(in srgb, var(--warn) 16%, transparent);
+    --danger: light-dark(#c23a3a, #f08f8f);
+    --danger-soft: color-mix(in srgb, var(--danger) 14%, transparent);
+    --info: light-dark(#2f6fed, #7aa7ff);
+    --info-soft: color-mix(in srgb, var(--info) 14%, transparent);
+    --radius: 18px;
+    --fs: 1;
+    --pad: 18px;
+    --gap: 16px;
+    --rail: 244px;
+    --shadow: 0 24px 50px -34px rgba(15, 20, 35, 0.5);
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    min-height: 100vh;
+    display: grid;
+    grid-template-columns: var(--rail) minmax(0, 1fr);
+    background:
+      radial-gradient(1100px 480px at 82% -12%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%),
+      var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: calc(14px * var(--fs));
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+  #aurora-app *, #aurora-app *::before, #aurora-app *::after { box-sizing: border-box; }
+  #aurora-app button, #aurora-app input { font: inherit; color: inherit; }
+  #aurora-app a { color: inherit; text-decoration: none; }
+  #aurora-app h1, #aurora-app h2, #aurora-app h3, #aurora-app p, #aurora-app ol, #aurora-app ul { margin: 0; padding: 0; }
+  #aurora-app h1 { font-size: 1.9em; line-height: 1.16; letter-spacing: -0.03em; }
+  #aurora-app h2 { font-size: 0.96em; line-height: 1.3; letter-spacing: -0.01em; }
+  #aurora-app small { font-size: 0.8em; }
+  #aurora-app strong { font-weight: 650; }
+  #aurora-app :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+  #aurora-app ::selection { background: var(--accent-soft); }
+
+  .au-rail {
+    position: sticky; top: 0; z-index: 30;
+    display: flex; flex-direction: column; gap: 16px;
+    height: 100vh; padding: 18px 13px;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    border-right: 1px solid var(--line);
+    backdrop-filter: blur(14px);
+  }
+  .au-brand { display: flex; align-items: center; gap: 10px; padding: 4px 6px 10px; }
+  .au-logo {
+    display: grid; place-items: center; width: 36px; height: 36px; flex: none;
+    border-radius: 12px; color: #fff; font-weight: 800; font-size: 1.05em;
+    background: linear-gradient(140deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #000));
+    box-shadow: 0 8px 20px -10px var(--accent);
+  }
+  .au-brand-name { font-weight: 750; letter-spacing: -0.02em; font-size: 1.02em; white-space: nowrap; }
+  .au-brand-name em { font-style: normal; color: var(--muted); font-weight: 550; }
+  .au-nav { display: flex; flex-direction: column; gap: 3px; }
+  .au-nav a {
+    display: flex; align-items: center; gap: 10px; padding: 9px 10px;
+    border-radius: 10px; color: var(--muted); font-weight: 550; font-size: 0.93em;
+    transition: background-color 0.15s, color 0.15s;
+  }
+  .au-nav a svg { width: 18px; height: 18px; flex: none; }
+  .au-nav a:hover { background: var(--surface-2); color: var(--text); }
+  .au-nav a.active { background: var(--accent-soft); color: var(--accent); }
+  .au-badge {
+    margin-left: auto; min-width: 22px; padding: 1px 6px; border-radius: 999px;
+    background: var(--surface-3); color: var(--muted); font-size: 0.72em; font-weight: 650; text-align: center;
+  }
+  .au-nav a.active .au-badge { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
+  .au-switch {
+    margin-top: auto; display: flex; flex-direction: column; gap: 10px;
+    padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2);
+  }
+  .au-switch-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .au-switch-icon {
+    display: grid; place-items: center; width: 30px; height: 30px; flex: none;
+    border-radius: 9px; background: color-mix(in srgb, var(--accent) 16%, var(--surface)); color: var(--accent); font-weight: 750;
+  }
+  .au-switch-head strong { display: block; font-size: 0.86em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .au-switch-head small { display: block; color: var(--faint); font-size: 0.74em; }
+  .au-rail-user { display: flex; align-items: center; gap: 9px; padding: 4px 2px 2px; min-width: 0; }
+  .au-meta { min-width: 0; flex: 1; }
+  .au-meta strong { display: block; font-size: 0.86em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .au-meta small { display: block; color: var(--faint); font-size: 0.74em; white-space: nowrap; }
+  .au-rail-user .au-icon-btn { margin-left: auto; }
+
+  .au-workspace { min-width: 0; display: flex; flex-direction: column; }
+  .au-topbar {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 12px;
+    padding: 11px 22px; border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--bg) 84%, transparent);
+    backdrop-filter: blur(16px);
+  }
+  .au-menu { display: none; }
+  .au-crumb { display: flex; align-items: center; gap: 8px; color: var(--faint); font-size: 0.86em; white-space: nowrap; }
+  .au-crumb strong { color: var(--text); }
+  .au-slash { color: var(--line-2); }
+  .au-search {
+    display: flex; align-items: center; gap: 8px; flex: 1; max-width: 380px; margin-left: 8px;
+    padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+    color: var(--faint);
+  }
+  .au-search svg { width: 15px; height: 15px; flex: none; }
+  .au-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 0.86em; }
+  .au-search input::placeholder { color: var(--faint); }
+  .au-search kbd {
+    padding: 1px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-2);
+    color: var(--faint); font-size: 0.7em; font-family: inherit;
+  }
+  .au-top-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+  .au-bell { position: relative; }
+  .au-dot {
+    position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--danger); border: 2px solid var(--surface);
+  }
+  .au-avatar {
+    display: grid; place-items: center; width: 34px; height: 34px; flex: none;
+    border-radius: 50%; background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+    color: var(--accent); font-weight: 700; font-size: 0.84em;
+  }
+  .au-avatar-user { border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); }
+  .au-avatar-rail { width: 30px; height: 30px; font-size: 0.78em; }
+  .au-avatar.sm { width: 24px; height: 24px; font-size: 0.68em; background: color-mix(in srgb, var(--c, var(--accent)) 16%, var(--surface)); color: var(--c, var(--accent)); }
+
+  .au-icon-btn {
+    display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px;
+    border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--muted);
+    cursor: pointer; transition: background-color 0.15s, color 0.15s;
+  }
+  .au-icon-btn svg { width: 17px; height: 17px; }
+  .au-icon-btn:hover { background: var(--surface-2); color: var(--text); }
+  .au-icon-btn.au-menu { display: none; }
+  .au-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 34px; padding: 0 14px; border: 1px solid transparent; border-radius: 10px;
+    font-size: 0.86em; font-weight: 600; cursor: pointer; white-space: nowrap;
+    transition: filter 0.15s, background-color 0.15s, border-color 0.15s;
+  }
+  .au-btn-primary { background: var(--accent); color: #fff; box-shadow: 0 10px 22px -14px var(--accent); }
+  .au-btn-primary:hover { filter: brightness(1.07); }
+  .au-btn-ghost { background: var(--surface); border-color: var(--line-2); color: var(--text); }
+  .au-btn-ghost:hover { background: var(--surface-2); }
+  .au-btn-sm { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 0.78em; }
+  .au-btn-xs { height: 26px; padding: 0 9px; border-radius: 7px; font-size: 0.74em; }
+
+  .au-content {
+    width: 100%; max-width: 1340px; margin: 0 auto; padding: 22px;
+    display: flex; flex-direction: column; gap: var(--gap);
+  }
+  .au-hero {
+    position: relative; overflow: hidden; isolation: isolate;
+    display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(230px, 0.8fr); gap: 22px;
+    padding: calc(var(--pad) + 10px);
+    border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line));
+    border-radius: calc(var(--radius) + 8px);
+    background: linear-gradient(118deg, color-mix(in srgb, var(--accent) 17%, var(--surface)), var(--surface) 58%);
+    box-shadow: var(--shadow);
+  }
+  .au-hero-glow {
+    position: absolute; z-index: -1; width: 420px; height: 420px; right: -120px; top: -190px; border-radius: 50%;
+    background: radial-gradient(circle, color-mix(in srgb, var(--accent) 34%, transparent), transparent 68%);
+    pointer-events: none;
+  }
+  #aurora-app[data-gradient="off"] .au-hero { background: var(--surface); border-color: var(--line); }
+  #aurora-app[data-gradient="off"] .au-hero-glow { display: none; }
+  .au-eyebrow {
+    display: inline-flex; align-items: center; gap: 7px; margin-bottom: 12px !important;
+    color: var(--muted); font-size: 0.78em; font-weight: 550; letter-spacing: 0.02em;
+  }
+  .au-pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px var(--ok-soft); }
+  .au-hero-sub { margin-top: 12px !important; max-width: 46ch; color: var(--muted); font-size: 0.94em; }
+  .au-hero-sub strong { color: var(--text); font-weight: 700; }
+  .au-hero-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
+  .au-hero-side {
+    display: flex; align-items: center; gap: 16px; align-self: center;
+    padding: 16px; border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--line));
+    border-radius: var(--radius); background: color-mix(in srgb, var(--surface) 82%, transparent);
+    backdrop-filter: blur(8px);
+  }
+  .au-ring {
+    position: relative; display: grid; place-items: center; width: 86px; aspect-ratio: 1; flex: none;
+    border-radius: 50%;
+    background: conic-gradient(var(--accent) calc(var(--p, 72) * 1%), var(--surface-3) 0);
+  }
+  .au-ring::after { content: ""; position: absolute; inset: 9px; border-radius: 50%; background: var(--surface); }
+  .au-ring span { position: relative; z-index: 1; font-weight: 750; font-size: 0.95em; }
+  .au-hero-side-copy strong { display: block; font-size: 0.88em; }
+  .au-hero-side-copy p { margin-top: 3px !important; color: var(--muted); font-size: 0.82em; font-variant-numeric: tabular-nums; }
+  .au-hero-side-copy small { display: block; margin-top: 7px; color: var(--faint); font-size: 0.74em; }
+
+  .au-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); }
+  .au-kpi { position: relative; overflow: hidden; }
+  .au-kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 0.8em; }
+  .au-delta {
+    padding: 2px 7px; border-radius: 999px; font-size: 0.86em; font-weight: 650; font-variant-numeric: tabular-nums;
+  }
+  .au-delta.up { color: var(--ok); background: var(--ok-soft); }
+  .au-delta.down { color: var(--danger); background: var(--danger-soft); }
+  .au-kpi-value { margin-top: 10px; font-size: 1.65em; font-weight: 750; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .au-kpi-sub { margin-top: 4px !important; color: var(--faint); font-size: 0.78em; }
+  .au-spark { display: block; width: 100%; height: 42px; margin-top: 10px; overflow: visible; }
+  .au-spark-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .au-spark-fill { fill: var(--accent-soft); }
+  #aurora-app[data-spark="off"] .au-spark { display: none; }
+
+  .au-card {
+    min-width: 0; padding: var(--pad);
+    border: 1px solid var(--line); border-radius: var(--radius);
+    background: var(--surface); box-shadow: var(--shadow);
+  }
+  #aurora-app[data-card="outline"] .au-card { box-shadow: none; border-color: var(--line-2); }
+  #aurora-app[data-card="glass"] .au-card {
+    background: color-mix(in srgb, var(--surface) 74%, transparent);
+    border-color: color-mix(in srgb, var(--line) 72%, transparent);
+    backdrop-filter: blur(18px);
+  }
+  #aurora-app[data-density="compact"] { --pad: 13px; --gap: 11px; }
+  #aurora-app[data-density="spacious"] { --pad: 23px; --gap: 20px; }
+  #aurora-app[data-density="compact"] .au-nav a { padding: 7px 9px; }
+  #aurora-app[data-density="spacious"] .au-nav a { padding: 11px; }
+
+  .au-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: var(--gap); align-items: start; }
+  .au-chart { grid-column: 1; }
+  .au-channels { grid-column: 2; }
+  .au-orders { grid-column: 1; }
+  .au-activity { grid-column: 2; }
+  #aurora-app[data-activity="off"] .au-activity { display: none; }
+  #aurora-app[data-activity="off"] .au-orders { grid-column: 1 / -1; }
+
+  .au-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .au-card-title { min-width: 0; }
+  .au-card-title p { margin-top: 3px !important; color: var(--faint); font-size: 0.78em; }
+  .au-seg { display: inline-flex; flex: none; padding: 3px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line); }
+  .au-seg button {
+    height: 26px; padding: 0 11px; border: 0; border-radius: 7px; background: transparent;
+    color: var(--muted); font-size: 0.8em; font-weight: 600; cursor: pointer;
+  }
+  .au-seg button.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 4px rgba(15, 20, 35, 0.12); }
+
+  .au-chart-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 8px; color: var(--muted); font-size: 0.74em; }
+  .au-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+  .au-legend-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--chart-accent); }
+  .au-legend-dash { width: 16px; border-top: 1.5px dashed var(--warn); }
+  .au-legend-note { margin-left: auto; color: var(--faint); }
+  .au-chart-host { position: relative; width: 100%; min-height: 180px; }
+  .au-chart-host svg { display: block; width: 100%; overflow: visible; }
+  .au-chart-host .au-grid-line { stroke: var(--line); }
+  .au-chart-host .au-axis-label { fill: var(--faint); font-size: 10px; font-variant-numeric: tabular-nums; }
+  .au-chart-host .au-line { fill: none; stroke: var(--chart-accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .au-chart-host .au-area { fill: url(#au-chart-gradient); }
+  .au-chart-host .au-bar { fill: var(--chart-accent); }
+  .au-chart-host .au-dot { fill: var(--surface); stroke: var(--chart-accent); stroke-width: 2; }
+  .au-chart-host .au-goal { stroke: var(--warn); stroke-width: 1.2; stroke-dasharray: 6 5; opacity: 0.9; }
+  .au-chart-host .au-goal-label { fill: var(--warn); font-size: 10px; }
+  .au-chart-host .au-stop-top { stop-color: var(--chart-accent); stop-opacity: 0.34; }
+  .au-chart-host .au-stop-bottom { stop-color: var(--chart-accent); stop-opacity: 0; }
+  .au-chart-legend[hidden] { display: none; }
+
+  .au-channel-list { display: flex; flex-direction: column; gap: 12px; list-style: none; }
+  .au-channel-list li { display: grid; grid-template-columns: 8px 54px minmax(0, 1fr) 38px; align-items: center; gap: 9px; font-size: 0.82em; }
+  .au-channel-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--accent)); }
+  .au-channel-name { color: var(--muted); white-space: nowrap; }
+  .au-channel-bar { height: 7px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+  .au-channel-bar i { display: block; height: 100%; border-radius: inherit; background: var(--c, var(--accent)); }
+  .au-channel-list b { text-align: right; font-size: 0.95em; font-variant-numeric: tabular-nums; }
+  .au-note { margin-top: 14px !important; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); color: var(--muted); font-size: 0.78em; }
+  .au-channels-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 12px; color: var(--faint); font-size: 0.76em; }
+  .au-channels-foot strong { color: var(--text); }
+
+  .au-table-wrap { width: 100%; overflow: hidden; }
+  .au-table { width: 100%; border-collapse: collapse; font-size: 0.82em; }
+  .au-table th, .au-table td { padding: 10px 9px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .au-table th { color: var(--faint); font-size: 0.88em; font-weight: 550; }
+  .au-table tbody tr:last-child td { border-bottom: 0; }
+  .au-table tbody tr:hover td { background: var(--surface-2); }
+  .au-order-id { font-weight: 650; font-variant-numeric: tabular-nums; }
+  .au-customer { display: inline-flex; align-items: center; gap: 8px; }
+  .au-channel {
+    display: inline-flex; padding: 2px 8px; border-radius: 999px; background: var(--surface-2);
+    color: var(--muted); font-size: 0.9em;
+  }
+  .au-amount { font-weight: 650; font-variant-numeric: tabular-nums; }
+  .au-status { display: inline-flex; padding: 2px 8px; border-radius: 999px; font-size: 0.9em; font-weight: 600; }
+  .au-status.ok { color: var(--ok); background: var(--ok-soft); }
+  .au-status.info { color: var(--info); background: var(--info-soft); }
+  .au-status.warn { color: var(--warn); background: var(--warn-soft); }
+  .au-status.danger { color: var(--danger); background: var(--danger-soft); }
+  .au-time { color: var(--faint); }
+  .au-empty { padding: 26px 0 !important; text-align: center !important; color: var(--faint); }
+  #aurora-app[data-source="off"] .au-col-source { display: none; }
+  #aurora-app[data-avatars="off"] .au-avatar.sm { display: none; }
+  #aurora-app[data-table="compact"] .au-table th, #aurora-app[data-table="compact"] .au-table td { padding: 6px 8px; }
+
+  .au-feed { display: flex; flex-direction: column; gap: 13px; list-style: none; }
+  .au-feed li { display: flex; gap: 10px; min-width: 0; }
+  .au-feed-dot { width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; flex: none; background: var(--faint); }
+  .au-feed-dot.ok { background: var(--ok); box-shadow: 0 0 0 4px var(--ok-soft); }
+  .au-feed-dot.info { background: var(--info); box-shadow: 0 0 0 4px var(--info-soft); }
+  .au-feed-dot.warn { background: var(--warn); box-shadow: 0 0 0 4px var(--warn-soft); }
+  .au-feed p { font-size: 0.83em; line-height: 1.45; }
+  .au-feed small { display: block; margin-top: 2px; color: var(--faint); font-size: 0.74em; }
+
+  #aurora-app[data-sidebar="compact"] { --rail: 76px; }
+  #aurora-app[data-sidebar="compact"] .au-brand-name,
+  #aurora-app[data-sidebar="compact"] .au-nav a .au-label,
+  #aurora-app[data-sidebar="compact"] .au-badge,
+  #aurora-app[data-sidebar="compact"] .au-switch,
+  #aurora-app[data-sidebar="compact"] .au-meta { display: none; }
+  #aurora-app[data-sidebar="compact"] .au-nav a { justify-content: center; }
+  #aurora-app[data-sidebar="compact"] .au-rail-user { justify-content: center; }
+  #aurora-app[data-sidebar="compact"] .au-rail-user .au-icon-btn { display: none; }
+  #aurora-app[data-sidebar="compact"] .au-brand { justify-content: center; }
+
+  .au-scrim { position: fixed; inset: 0; z-index: 40; background: rgba(8, 10, 16, 0.42); backdrop-filter: blur(2px); }
+
+  @media (max-width: 1180px) {
+    .au-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .au-grid { grid-template-columns: minmax(0, 1fr); }
+    .au-chart, .au-channels, .au-orders, .au-activity { grid-column: 1 / -1; }
+    #aurora-app[data-activity="off"] .au-orders { grid-column: 1 / -1; }
+  }
+  @media (max-width: 1080px) {
+    #aurora-app { --rail: 76px; }
+    .au-brand-name, .au-nav a .au-label, .au-badge, .au-switch, .au-meta { display: none; }
+    .au-nav a { justify-content: center; }
+    .au-rail-user { justify-content: center; }
+    .au-rail-user .au-icon-btn { display: none; }
+    .au-brand { justify-content: center; }
+  }
+  @media (max-width: 900px) {
+    .au-hero { grid-template-columns: minmax(0, 1fr); }
+    .au-hero-side { justify-self: stretch; }
+    .au-content { padding: 16px; }
+  }
+  @media (max-width: 820px) {
+    #aurora-app { grid-template-columns: minmax(0, 1fr); }
+    .au-rail {
+      position: fixed; inset: 0 auto 0 0; width: 262px; height: 100dvh;
+      transform: translateX(-102%); transition: transform 0.2s ease; z-index: 50;
+      box-shadow: 26px 0 60px -36px rgba(0, 0, 0, 0.5);
+    }
+    #aurora-app[data-nav="open"] .au-rail { transform: none; }
+    .au-rail .au-label, .au-rail .au-brand-name, .au-rail .au-badge, .au-rail .au-meta { display: initial; }
+    .au-rail .au-switch { display: flex; }
+    .au-rail .au-nav a { justify-content: flex-start; }
+    .au-rail .au-brand, .au-rail .au-rail-user { justify-content: flex-start; }
+    .au-rail .au-rail-user .au-icon-btn { display: inline-flex; }
+    .au-rail .au-badge { display: inline-block; }
+    .au-icon-btn.au-menu { display: inline-flex; }
+    .au-topbar { padding: 10px 14px; }
+    .au-crumb { display: none; }
+    .au-search { margin-left: auto; }
+  }
+  @media (max-width: 680px) {
+    .au-table-wrap { overflow: visible; }
+    .au-table thead { display: none; }
+    .au-table, .au-table tbody, .au-table tr, .au-table td { display: block; width: 100%; }
+    .au-table tr {
+      margin-bottom: 10px; padding: 8px 12px; border: 1px solid var(--line);
+      border-radius: calc(var(--radius) - 6px); background: var(--surface-2);
+    }
+    .au-table td {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 4px 0; border: 0; white-space: normal; text-align: right;
+    }
+    .au-table td::before { content: attr(data-label); color: var(--faint); font-size: 0.86em; }
+    .au-table td.au-empty { display: block; text-align: center; }
+    .au-table td.au-empty::before { content: ""; }
+    .au-customer { justify-content: flex-end; }
+  }
+  @media (max-width: 640px) {
+    .au-search { display: none; }
+    .au-topbar { gap: 8px; }
+    .au-hero { padding: var(--pad); }
+    .au-hero-actions .au-btn { flex: 1; }
+    .au-hero-side { flex-direction: column; align-items: flex-start; }
+    .au-card-head { flex-wrap: wrap; }
+    .au-seg { order: 3; }
+    .au-chart-legend .au-legend-note { display: none; }
+    .au-kpis { gap: 10px; }
+    .au-kpi-value { font-size: 1.25em; }
+    .au-channels-foot { flex-direction: column; gap: 4px; }
+    .au-activity { order: 4; }
+  }
+  @media (max-width: 430px) {
+    .au-content { padding: 12px; }
+    .au-kpis { grid-template-columns: minmax(0, 1fr); }
+    .au-hero-side { flex-direction: row; align-items: center; }
+    .au-hero-sub { font-size: 0.88em; }
+    .au-ring { width: 72px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #aurora-app *, #aurora-app *::before, #aurora-app *::after { transition: none !important; animation: none !important; }
+  }
+</style>
+
+<div id="aurora-app" aria-label="星图分析仪表盘">
+  <aside class="au-rail" aria-label="主导航">
+    <div class="au-brand">
+      <span class="au-logo" aria-hidden="true">A</span>
+      <span class="au-brand-name">Aurora <em>星图</em></span>
+    </div>
+
+    <nav class="au-nav" aria-label="产品导航">
+      <a href="#" class="active" aria-current="page">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/></svg>
+        <span class="au-label">总览</span><b class="au-badge">18</b>
+      </a>
+      <a href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/><path d="M9 8h6M9 12h6"/></svg>
+        <span class="au-label">订单</span><b class="au-badge">24</b>
+      </a>
+      <a href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>
+        <span class="au-label">商品</span>
+      </a>
+      <a href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.2 2.7-5.2 6-5.2s6 2 6 5.2"/><path d="M16 5.5a3 3 0 0 1 0 5.6M17.5 14.9c2 .7 3.5 2.2 3.5 4.3"/></svg>
+        <span class="au-label">客户</span>
+      </a>
+      <a href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4l10 5V5z"/><path d="M14 8.5a3.5 3.5 0 0 1 0 7M4 10H2v4h2"/></svg>
+        <span class="au-label">营销</span>
+      </a>
+      <a href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21h-4v-.08a1.7 1.7 0 0 0-1-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1H3v-4h.08a1.7 1.7 0 0 0 1.56-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.56V3h4v.08a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.56 1H21v4h-.08a1.7 1.7 0 0 0-1.56 1z"/></svg>
+        <span class="au-label">设置</span>
+      </a>
+    </nav>
+
+    <div class="au-switch">
+      <div class="au-switch-head">
+        <span class="au-switch-icon" aria-hidden="true">A</span>
+        <div><strong>Aurora 工作室</strong><small>专业版 · 12 个成员</small></div>
+      </div>
+      <button type="button" class="au-btn au-btn-primary au-btn-xs">升级到旗舰版</button>
+    </div>
+
+    <div class="au-rail-user">
+      <span class="au-avatar au-avatar-rail">林</span>
+      <div class="au-meta"><strong>林晚</strong><small>运营负责人</small></div>
+      <button type="button" class="au-icon-btn" aria-label="账户菜单">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <div class="au-workspace">
+    <header class="au-topbar">
+      <button type="button" class="au-icon-btn au-menu" id="au-menu" aria-label="打开导航">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <nav class="au-crumb" aria-label="面包屑"><span>工作台</span><span class="au-slash">/</span><strong>总览</strong></nav>
+      <label class="au-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+        <input type="search" placeholder="搜索订单、客户或商品" aria-label="搜索订单、客户或商品" />
+        <kbd>⌘K</kbd>
+      </label>
+      <div class="au-top-actions">
+        <button type="button" class="au-icon-btn" aria-label="帮助">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.8.4-1.1 1-1.1 1.9"/><circle cx="12" cy="17" r=".7" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button type="button" class="au-icon-btn au-bell" aria-label="通知">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg>
+          <span class="au-dot" aria-hidden="true"></span>
+        </button>
+        <span class="au-avatar au-avatar-user" aria-label="林晚">林</span>
+      </div>
+    </header>
+
+    <main class="au-content">
+      <section class="au-hero" aria-label="今日概览">
+        <div class="au-hero-glow" aria-hidden="true"></div>
+        <div class="au-hero-copy">
+          <p class="au-eyebrow"><span class="au-pulse" aria-hidden="true"></span>实时经营看板 · 12 月 3 日 周三</p>
+          <h1>早上好，林晚</h1>
+          <p class="au-hero-sub">今天有 <strong>18</strong> 笔新订单、<strong>3</strong> 个待处理退款，渠道整体转化率 <strong>4.8%</strong>。抖音渠道的<strong>秋冬专场</strong>正在放量。</p>
+          <div class="au-hero-actions">
+            <button type="button" class="au-btn au-btn-primary">查看今日报告</button>
+            <button type="button" class="au-btn au-btn-ghost">导出数据</button>
+          </div>
+        </div>
+        <div class="au-hero-side" aria-label="本月目标完成度">
+          <div class="au-ring" style="--p:72"><span>72%</span></div>
+          <div class="au-hero-side-copy">
+            <strong>本月目标完成度</strong>
+            <p>¥84,620 / ¥118,000</p>
+            <small>按当前节奏预计提前 4 天完成</small>
+          </div>
+        </div>
+      </section>
+
+      <section class="au-kpis" aria-label="关键指标">
+        <article class="au-card au-kpi" aria-label="成交总额">
+          <div class="au-kpi-top"><span>成交总额</span><span class="au-delta up">+12.4%</span></div>
+          <div class="au-kpi-value">¥84,620</div>
+          <p class="au-kpi-sub">较上周期 +9,240</p>
+          <svg class="au-spark" viewBox="0 0 132 42" aria-hidden="true"><path class="au-spark-fill" d="M2 33 22 27 42 30 62 20 82 24 102 14 122 17 130 9 130 42 2 42Z"/><path class="au-spark-line" d="M2 33 22 27 42 30 62 20 82 24 102 14 122 17 130 9"/></svg>
+        </article>
+        <article class="au-card au-kpi" aria-label="订单量">
+          <div class="au-kpi-top"><span>订单量</span><span class="au-delta up">+8.6%</span></div>
+          <div class="au-kpi-value">1,284</div>
+          <p class="au-kpi-sub">较上周期 +102</p>
+          <svg class="au-spark" viewBox="0 0 132 42" aria-hidden="true"><path class="au-spark-fill" d="M2 30 22 31 42 24 62 27 82 18 102 20 122 12 130 14 130 42 2 42Z"/><path class="au-spark-line" d="M2 30 22 31 42 24 62 27 82 18 102 20 122 12 130 14"/></svg>
+        </article>
+        <article class="au-card au-kpi" aria-label="转化率">
+          <div class="au-kpi-top"><span>转化率</span><span class="au-delta up">+0.6pt</span></div>
+          <div class="au-kpi-value">4.8%</div>
+          <p class="au-kpi-sub">访问 26,840 · 下单 1,284</p>
+          <svg class="au-spark" viewBox="0 0 132 42" aria-hidden="true"><path class="au-spark-fill" d="M2 28 22 24 42 26 62 19 82 21 102 15 122 16 130 10 130 42 2 42Z"/><path class="au-spark-line" d="M2 28 22 24 42 26 62 19 82 21 102 15 122 16 130 10"/></svg>
+        </article>
+        <article class="au-card au-kpi" aria-label="客单价">
+          <div class="au-kpi-top"><span>客单价</span><span class="au-delta down">-1.8%</span></div>
+          <div class="au-kpi-value">¥659</div>
+          <p class="au-kpi-sub">较上周期 -12</p>
+          <svg class="au-spark" viewBox="0 0 132 42" aria-hidden="true"><path class="au-spark-fill" d="M2 16 22 20 42 15 62 22 82 18 102 25 122 21 130 27 130 42 2 42Z"/><path class="au-spark-line" d="M2 16 22 20 42 15 62 22 82 18 102 25 122 21 130 27"/></svg>
+        </article>
+      </section>
+
+      <section class="au-grid">
+        <article class="au-card au-chart" id="au-chart-card" aria-label="收入趋势">
+          <div class="au-card-head">
+            <div class="au-card-title"><h2 id="au-chart-title">收入趋势</h2><p id="au-chart-sub">最近 30 天 · CNY</p></div>
+            <div class="au-seg" role="tablist" aria-label="指标">
+              <button type="button" class="active" role="tab" aria-selected="true" data-metric="income">收入</button>
+              <button type="button" role="tab" aria-selected="false" data-metric="orders">订单</button>
+            </div>
+            <button type="button" class="au-icon-btn" aria-label="更多图表操作">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+            </button>
+          </div>
+          <div class="au-chart-legend" id="au-chart-legend"></div>
+          <div class="au-chart-host" id="au-chart-svg" style="height:260px"></div>
+        </article>
+
+        <article class="au-card au-channels" aria-label="渠道占比">
+          <div class="au-card-head">
+            <div class="au-card-title"><h2>渠道占比</h2><p>本月新客 2,846</p></div>
+            <button type="button" class="au-icon-btn" aria-label="渠道设置">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+            </button>
+          </div>
+          <ul class="au-channel-list">
+            <li><span class="au-channel-dot" style="--c:#1f2430"></span><span class="au-channel-name">抖音</span><span class="au-channel-bar"><i style="width:42%;--c:#1f2430"></i></span><b>42%</b></li>
+            <li><span class="au-channel-dot" style="--c:#ff2442"></span><span class="au-channel-name">小红书</span><span class="au-channel-bar"><i style="width:28%;--c:#ff2442"></i></span><b>28%</b></li>
+            <li><span class="au-channel-dot" style="--c:#07c160"></span><span class="au-channel-name">微信</span><span class="au-channel-bar"><i style="width:16%;--c:#07c160"></i></span><b>16%</b></li>
+            <li><span class="au-channel-dot" style="--c:#4f7df3"></span><span class="au-channel-name">搜索</span><span class="au-channel-bar"><i style="width:14%;--c:#4f7df3"></i></span><b>14%</b></li>
+          </ul>
+          <p class="au-note">抖音贡献了本周 62% 的新增访客，建议继续加投；小红书的收藏转化率最高。</p>
+          <div class="au-channels-foot"><span>总曝光 <strong>482k</strong></span><span>点击率 <strong>6.2%</strong></span></div>
+        </article>
+
+        <article class="au-card au-orders" id="au-orders-card" aria-label="最近订单">
+          <div class="au-card-head">
+            <div class="au-card-title"><h2>最近订单</h2><p id="au-order-scope">全部状态 · 8 单</p></div>
+            <button type="button" class="au-btn au-btn-ghost au-btn-sm">查看全部</button>
+          </div>
+          <div class="au-table-wrap">
+            <table class="au-table">
+              <thead>
+                <tr><th>订单</th><th>客户</th><th class="au-col-source">来源</th><th>金额</th><th>状态</th><th>时间</th></tr>
+              </thead>
+              <tbody id="au-orders-body"></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="au-card au-activity" id="au-activity" aria-label="团队动态">
+          <div class="au-card-head">
+            <div class="au-card-title"><h2>团队动态</h2><p>今天</p></div>
+            <button type="button" class="au-btn au-btn-ghost au-btn-sm">查看全部</button>
+          </div>
+          <ol class="au-feed">
+            <li><span class="au-feed-dot ok" aria-hidden="true"></span><div><p>订单 <strong>#A-2481</strong> 已完成支付</p><small>周予安 · 2 分钟前</small></div></li>
+            <li><span class="au-feed-dot warn" aria-hidden="true"></span><div><p>「秋冬针织衫」库存低于 20 件，已触发补货提醒</p><small>系统 · 9 分钟前</small></div></li>
+            <li><span class="au-feed-dot info" aria-hidden="true"></span><div><p>小红书渠道新增 3 条<strong>五星好评</strong></p><small>陈一诺 · 21 分钟前</small></div></li>
+            <li><span class="au-feed-dot" aria-hidden="true"></span><div><p>退款申请 <strong>#A-2477</strong> 等待处理</p><small>客服组 · 34 分钟前</small></div></li>
+            <li><span class="au-feed-dot ok" aria-hidden="true"></span><div><p>本周目标进度更新为 <strong>72%</strong></p><small>系统 · 1 小时前</small></div></li>
+          </ol>
+        </article>
+      </section>
+    </main>
+  </div>
+</div>
+<div class="au-scrim" id="au-scrim" hidden></div>
+
+<script>
+  (() => {
+    'use strict';
+
+    const app = document.getElementById('aurora-app');
+    const chartHost = document.getElementById('au-chart-svg');
+    const chartLegend = document.getElementById('au-chart-legend');
+    const chartTitle = document.getElementById('au-chart-title');
+    const chartSub = document.getElementById('au-chart-sub');
+    const chartCard = document.getElementById('au-chart-card');
+    const ordersCard = document.getElementById('au-orders-card');
+    const ordersBody = document.getElementById('au-orders-body');
+    const orderScope = document.getElementById('au-order-scope');
+    const menuButton = document.getElementById('au-menu');
+    const scrim = document.getElementById('au-scrim');
+
+    const CURRENCY = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', minimumFractionDigits: 2 });
+    const RANGE_LABEL = { '7': '最近 7 天', '30': '最近 30 天', '90': '最近 90 天' };
+
+    const CHART = {
+      income: {
+        unit: 'CNY',
+        series: {
+          '7': {
+            labels: ['11/27', '11/28', '11/29', '11/30', '12/1', '12/2', '12/3'],
+            values: [8.2, 9.6, 8.9, 12.4, 11.8, 15.3, 17.2],
+            goal: 12.5,
+          },
+          '30': {
+            labels: ['11/4', '11/7', '11/10', '11/13', '11/16', '11/19', '11/22', '11/25', '11/28', '12/1'],
+            values: [9.1, 10.4, 9.8, 11.6, 10.9, 12.8, 13.6, 12.9, 15.2, 16.4],
+            goal: 13.5,
+          },
+          '90': {
+            labels: ['9月', '9月中', '10月', '10月中', '11月', '11月中', '12月'],
+            values: [22.4, 25.1, 23.8, 28.6, 30.2, 27.9, 34.6],
+            goal: 30,
+          },
+        },
+      },
+      orders: {
+        unit: '单',
+        series: {
+          '7': {
+            labels: ['11/27', '11/28', '11/29', '11/30', '12/1', '12/2', '12/3'],
+            values: [86, 102, 95, 128, 121, 156, 171],
+            goal: 140,
+          },
+          '30': {
+            labels: ['11/4', '11/7', '11/10', '11/13', '11/16', '11/19', '11/22', '11/25', '11/28', '12/1'],
+            values: [420, 460, 445, 510, 495, 560, 585, 550, 610, 640],
+            goal: 580,
+          },
+          '90': {
+            labels: ['9月', '9月中', '10月', '10月中', '11月', '11月中', '12月'],
+            values: [1120, 1180, 1150, 1260, 1310, 1280, 1390],
+            goal: 1320,
+          },
+        },
+      },
+    };
+
+    const STATUS = {
+      done: { label: '已完成', tone: 'ok' },
+      processing: { label: '处理中', tone: 'info' },
+      shipping: { label: '待发货', tone: 'warn' },
+      refunded: { label: '已退款', tone: 'danger' },
+    };
+    const FILTERS = { all: '全部状态', done: '已完成', processing: '处理中', shipping: '待发货', refunded: '已退款' };
+    const AVATAR_COLORS = ['#6c5ce7', '#e17055', '#00a8a8', '#eb4d4b', '#4f7df3', '#8e44ad', '#16a085', '#d35400'];
+
+    const ORDERS = [
+      { id: '#A-2481', name: '周予安', channel: '抖音', amount: 2680, status: 'done', time: '2 分钟前' },
+      { id: '#A-2480', name: '沈知远', channel: '小红书', amount: 1299, status: 'processing', time: '8 分钟前' },
+      { id: '#A-2479', name: '陈一诺', channel: '微信', amount: 4599, status: 'shipping', time: '15 分钟前' },
+      { id: '#A-2478', name: '苏晚晴', channel: '搜索', amount: 899, status: 'done', time: '22 分钟前' },
+      { id: '#A-2477', name: '顾言', channel: '直播', amount: 3200, status: 'refunded', time: '31 分钟前' },
+      { id: '#A-2476', name: '林小满', channel: '抖音', amount: 680, status: 'done', time: '40 分钟前' },
+      { id: '#A-2475', name: '江野', channel: '小红书', amount: 1580, status: 'processing', time: '52 分钟前' },
+      { id: '#A-2474', name: '温言', channel: '微信', amount: 2199, status: 'done', time: '1 小时前' },
+    ];
+
+    const state = {
+      accent: '#6c5ce7',
+      radius: 18,
+      density: 'comfortable',
+      fontScale: 100,
+      cardStyle: 'soft',
+      sidebar: 'expanded',
+      showActivity: true,
+      showGradient: true,
+      showSpark: true,
+      metric: 'income',
+      chartType: 'area',
+      range: '30',
+      chartHeight: 260,
+      goal: true,
+      grid: true,
+      chartAccent: '#16b8a6',
+      legend: true,
+      tableRows: 6,
+      tableDensity: 'comfortable',
+      avatars: true,
+      source: true,
+      status: 'all',
+    };
+
+    const metricTabs = Array.from(document.querySelectorAll('[data-metric]'));
+
+    function applyChrome() {
+      app.style.setProperty('--accent', state.accent);
+      app.style.setProperty('--radius', state.radius + 'px');
+      app.style.setProperty('--fs', String(state.fontScale / 100));
+      app.dataset.density = state.density;
+      app.dataset.card = state.cardStyle;
+      app.dataset.sidebar = state.sidebar;
+      app.dataset.activity = state.showActivity ? 'on' : 'off';
+      app.dataset.gradient = state.showGradient ? 'on' : 'off';
+      app.dataset.spark = state.showSpark ? 'on' : 'off';
+    }
+
+    function renderChart() {
+      const metric = state.metric === 'orders' ? 'orders' : 'income';
+      const range = CHART[metric].series[state.range] ? state.range : '30';
+      const series = CHART[metric].series[range];
+      const isIncome = metric === 'income';
+      const title = isIncome ? '收入趋势' : '订单趋势';
+      chartTitle.textContent = title;
+      chartCard.setAttribute('aria-label', title);
+      chartSub.textContent = RANGE_LABEL[range] + ' · ' + CHART[metric].unit;
+      app.style.setProperty('--chart-accent', state.chartAccent);
+      for (const tab of metricTabs) {
+        const active = tab.dataset.metric === metric;
+        tab.classList.toggle('active', active);
+        tab.setAttribute('aria-selected', String(active));
+      }
+
+      const width = Math.max(320, chartHost.clientWidth || 640);
+      const height = Math.max(180, Number(state.chartHeight) || 260);
+      chartHost.style.height = height + 'px';
+
+      const pad = { l: 46, r: 14, t: 16, b: 28 };
+      const innerW = width - pad.l - pad.r;
+      const innerH = height - pad.t - pad.b;
+      const n = series.values.length;
+      const max = Math.max.apply(null, series.values) * 1.18;
+      const step = innerW / n;
+      const cx = (i) => pad.l + step * (i + 0.5);
+      const y = (v) => pad.t + (1 - v / max) * innerH;
+      const fmt = (v) => (isIncome ? (v === 0 ? '¥0' : '¥' + (v < 10 ? v.toFixed(1) : Math.round(v)) + 'k') : String(Math.round(v)));
+      const points = series.values.map((value, index) => [cx(index), y(value)]);
+
+      let svg = '<svg viewBox="0 0 ' + width + ' ' + height + '" width="100%" height="' + height + '" role="img" aria-label="' + title + ' ' + RANGE_LABEL[range] + '">';
+      svg += '<defs><linearGradient id="au-chart-gradient" x1="0" y1="0" x2="0" y2="1">';
+      svg += '<stop offset="0%" class="au-stop-top"/><stop offset="100%" class="au-stop-bottom"/></linearGradient></defs>';
+
+      if (state.grid) {
+        for (let line = 0; line <= 3; line += 1) {
+          const gridY = pad.t + (innerH * line) / 3;
+          const gridValue = max * (1 - line / 3);
+          svg += '<line x1="' + pad.l + '" y1="' + gridY.toFixed(1) + '" x2="' + (width - pad.r) + '" y2="' + gridY.toFixed(1) + '" class="au-grid-line"' + (line < 3 ? ' stroke-dasharray="3 5"' : '') + '/>';
+          svg += '<text x="' + (pad.l - 8) + '" y="' + (gridY + 4).toFixed(1) + '" text-anchor="end" class="au-axis-label">' + fmt(gridValue) + '</text>';
+        }
+      }
+
+      if (state.goal) {
+        const goalValue = typeof series.goal === 'number' ? series.goal : max * 0.8;
+        const goalY = y(goalValue);
+        svg += '<line x1="' + pad.l + '" y1="' + goalY.toFixed(1) + '" x2="' + (width - pad.r) + '" y2="' + goalY.toFixed(1) + '" class="au-goal"/>';
+        svg += '<text x="' + (width - pad.r) + '" y="' + (goalY - 6).toFixed(1) + '" text-anchor="end" class="au-goal-label">目标 ' + fmt(goalValue) + '</text>';
+      }
+
+      if (state.chartType === 'bar') {
+        const barWidth = Math.max(8, step * 0.52);
+        series.values.forEach((value, index) => {
+          const barX = cx(index) - barWidth / 2;
+          const barY = y(value);
+          const barH = Math.max(2, height - pad.b - barY);
+          svg += '<rect x="' + barX.toFixed(1) + '" y="' + barY.toFixed(1) + '" width="' + barWidth.toFixed(1) + '" height="' + barH.toFixed(1) + '" rx="4" class="au-bar"><title>' + series.labels[index] + ' · ' + fmt(value) + '</title></rect>';
+        });
+      } else {
+        const linePath = points.map((point, index) => (index === 0 ? 'M' : 'L') + point[0].toFixed(1) + ' ' + point[1].toFixed(1)).join(' ');
+        if (state.chartType === 'area') {
+          const base = height - pad.b;
+          const first = points[0];
+          const last = points[points.length - 1];
+          svg += '<path d="' + linePath + ' L' + last[0].toFixed(1) + ' ' + base + ' L' + first[0].toFixed(1) + ' ' + base + ' Z" class="au-area"/>';
+        }
+        svg += '<path d="' + linePath + '" class="au-line"/>';
+        points.forEach((point, index) => {
+          svg += '<circle cx="' + point[0].toFixed(1) + '" cy="' + point[1].toFixed(1) + '" r="3.2" class="au-dot"><title>' + series.labels[index] + ' · ' + fmt(series.values[index]) + '</title></circle>';
+        });
+      }
+
+      const every = Math.max(1, Math.ceil(n / 6));
+      series.labels.forEach((label, index) => {
+        if (index % every !== 0 && index !== n - 1) return;
+        svg += '<text x="' + cx(index).toFixed(1) + '" y="' + (height - 8) + '" text-anchor="middle" class="au-axis-label">' + label + '</text>';
+      });
+      svg += '</svg>';
+      chartHost.innerHTML = svg;
+
+      const legend = [];
+      legend.push('<span class="au-legend-item"><i class="au-legend-dot"></i>实际' + (isIncome ? '收入' : '订单') + '</span>');
+      if (state.goal) legend.push('<span class="au-legend-item"><i class="au-legend-dash"></i>目标</span>');
+      legend.push('<span class="au-legend-note">' + RANGE_LABEL[range] + '</span>');
+      chartLegend.innerHTML = state.legend ? legend.join('') : '';
+      chartLegend.hidden = !state.legend;
+    }
+
+    function renderOrders() {
+      app.dataset.table = state.tableDensity;
+      app.dataset.avatars = state.avatars ? 'on' : 'off';
+      app.dataset.source = state.source ? 'on' : 'off';
+      const filterLabel = FILTERS[state.status] || FILTERS.all;
+      const filtered = state.status === 'all' ? ORDERS : ORDERS.filter((order) => order.status === state.status);
+      const shown = filtered.slice(0, Number(state.tableRows) || 6);
+      orderScope.textContent = filterLabel + ' · ' + filtered.length + ' 单';
+
+      if (shown.length === 0) {
+        ordersBody.innerHTML = '<tr><td colspan="6" class="au-empty">没有符合筛选的订单</td></tr>';
+        return;
+      }
+      ordersBody.innerHTML = shown.map((order, index) => {
+        const status = STATUS[order.status];
+        const color = AVATAR_COLORS[index % AVATAR_COLORS.length];
+        const avatar = state.avatars
+          ? '<span class="au-avatar sm" style="--c:' + color + '" aria-hidden="true">' + order.name.slice(0, 1) + '</span>'
+          : '';
+        return '<tr>' +
+          '<td data-label="订单"><span class="au-order-id">' + order.id + '</span></td>' +
+          '<td data-label="客户"><span class="au-customer">' + avatar + '<span>' + order.name + '</span></span></td>' +
+          '<td data-label="来源" class="au-col-source"><span class="au-channel">' + order.channel + '</span></td>' +
+          '<td data-label="金额" class="au-amount">' + CURRENCY.format(order.amount) + '</td>' +
+          '<td data-label="状态"><span class="au-status ' + status.tone + '">' + status.label + '</span></td>' +
+          '<td data-label="时间" class="au-time">' + order.time + '</td>' +
+          '</tr>';
+      }).join('');
+    }
+
+    for (const tab of metricTabs) {
+      tab.addEventListener('click', () => {
+        const metric = tab.dataset.metric;
+        if (metric !== 'income' && metric !== 'orders') return;
+        state.metric = metric;
+        renderChart();
+      });
+    }
+
+    function setNav(open) {
+      if (open) app.dataset.nav = 'open';
+      else delete app.dataset.nav;
+      if (scrim) scrim.hidden = !open;
+    }
+    if (menuButton) menuButton.addEventListener('click', () => setNav(app.dataset.nav !== 'open'));
+    if (scrim) scrim.addEventListener('click', () => setNav(false));
+    for (const link of document.querySelectorAll('.au-nav a')) {
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        for (const item of document.querySelectorAll('.au-nav a')) {
+          item.classList.remove('active');
+          item.removeAttribute('aria-current');
+        }
+        link.classList.add('active');
+        link.setAttribute('aria-current', 'page');
+        setNav(false);
+      });
+    }
+
+    applyChrome();
+    renderChart();
+    renderOrders();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => renderChart()).observe(chartHost);
+    }
+    window.addEventListener('resize', renderChart);
+
+    if (globalThis.Tweak) {
+      const chrome = new Tweak({ container: app, onChange: applyChrome });
+      chrome.addColorPicker(state, 'accent', { label: '主题色', reference: '--accent' });
+      chrome.addSlider(state, 'radius', { label: '圆角', min: 0, max: 28, unit: 'px', reference: '--radius' });
+      chrome.addSelect(state, 'density', {
+        label: '界面密度',
+        options: [{ label: '紧凑', value: 'compact' }, { label: '舒适', value: 'comfortable' }, { label: '宽松', value: 'spacious' }],
+      });
+      chrome.addSlider(state, 'fontScale', { label: '字号缩放', min: 90, max: 112, unit: '%' });
+      chrome.addSelect(state, 'cardStyle', {
+        label: '卡片风格',
+        options: [{ label: '柔和', value: 'soft' }, { label: '描边', value: 'outline' }, { label: '玻璃', value: 'glass' }],
+      });
+      chrome.addSelect(state, 'sidebar', {
+        label: '侧栏',
+        options: [{ label: '展开', value: 'expanded' }, { label: '紧凑', value: 'compact' }],
+      });
+      chrome.addToggle(state, 'showActivity', { label: '团队动态' });
+      chrome.addToggle(state, 'showGradient', { label: '主视觉渐变' });
+      chrome.addToggle(state, 'showSpark', { label: '指标迷你图' });
+
+      const chart = new Tweak({ container: chartCard, onChange: renderChart });
+      chart.addSelect(state, 'chartType', {
+        label: '图表类型',
+        options: [{ label: '面积', value: 'area' }, { label: '柱状', value: 'bar' }, { label: '折线', value: 'line' }],
+      });
+      chart.addSelect(state, 'range', {
+        label: '时间范围',
+        options: [{ label: '最近 7 天', value: '7' }, { label: '最近 30 天', value: '30' }, { label: '最近 90 天', value: '90' }],
+      });
+      chart.addSlider(state, 'chartHeight', { label: '图表高度', min: 200, max: 340, unit: 'px' });
+      chart.addToggle(state, 'goal', { label: '目标线' });
+      chart.addToggle(state, 'grid', { label: '网格' });
+      chart.addColorPicker(state, 'chartAccent', { label: '图表色', reference: '--chart-accent' });
+      chart.addToggle(state, 'legend', { label: '图例' });
+
+      const table = new Tweak({ container: ordersCard, onChange: renderOrders });
+      table.addSlider(state, 'tableRows', { label: '显示行数', min: 3, max: 8 });
+      table.addSelect(state, 'tableDensity', {
+        label: '行密度',
+        options: [{ label: '舒适', value: 'comfortable' }, { label: '紧凑', value: 'compact' }],
+      });
+      table.addToggle(state, 'avatars', { label: '客户头像' });
+      table.addToggle(state, 'source', { label: '来源列' });
+      table.addSelect(state, 'status', {
+        label: '订单状态',
+        options: [
+          { label: '全部状态', value: 'all' },
+          { label: '已完成', value: 'done' },
+          { label: '处理中', value: 'processing' },
+          { label: '待发货', value: 'shipping' },
+          { label: '已退款', value: 'refunded' },
+        ],
+      });
+    }
+  })();
+</script>

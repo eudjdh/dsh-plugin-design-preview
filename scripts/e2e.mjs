@@ -10,7 +10,7 @@
  *   node scripts/e2e.mjs [--keep] [--port 3097]
  */
 import { chromium } from 'playwright-core'
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, relative, resolve, dirname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -25,11 +25,58 @@ const homeIndex = args.indexOf('--home')
 const home = homeIndex >= 0 ? resolve(args[homeIndex + 1]) : join(root, '.test-home')
 const profile = join(home, 'profiles', 'web')
 const fixtures = join(root, 'fixtures')
+const exampleDesign = join(root, 'designs', 'aurora-dashboard.design.html')
+const tempDesign = join(fixtures, 'aurora-dashboard.design.html')
+const tempCarousel = join(fixtures, 'carousel.design.html')
 const artifacts = join(root, '.test-artifacts')
 const dshBin = process.env.DSH_BIN ?? 'dsh'
 const packageName = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name
 
 const failures = []
+
+/**
+ * The bundled Aurora design is the documented example, so the e2e copies it
+ * into the throwaway workspace alongside a generated carousel fixture. Both
+ * temporary files are removed again in `main`'s finally block.
+ */
+const CAROUSEL_HTML = `<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      :root { font-family: ui-sans-serif, system-ui, sans-serif; }
+      body { margin: 0; padding: 24px; background: #f6f7fb; color: #16181d; }
+      .viz-carousel { height: 420px; }
+      .viz-carousel > section { height: 100%; box-sizing: border-box; padding: 28px; border-radius: 18px; background: #fff; }
+      h1 { margin: 0 0 8px; font-size: 28px; }
+      p { margin: 0; color: #5f6675; }
+    </style>
+  </head>
+  <body>
+    <div class="viz-carousel" aria-label="Checkout designs">
+      <section data-variant="Compact" aria-label="Compact checkout">
+        <h1>Compact checkout</h1>
+        <p>紧凑的结账布局，适合移动端。</p>
+      </section>
+      <section data-variant="Editorial" aria-label="Editorial checkout" hidden>
+        <h1>Editorial checkout</h1>
+        <p>更宽松的编辑式布局，适合桌面端。</p>
+      </section>
+    </div>
+  </body>
+</html>
+`
+
+function installExampleFixtures() {
+  copyFileSync(exampleDesign, tempDesign)
+  writeFileSync(tempCarousel, CAROUSEL_HTML)
+}
+
+function removeExampleFixtures() {
+  rmSync(tempDesign, { force: true })
+  rmSync(tempCarousel, { force: true })
+}
+
 function check(name, condition, detail = '') {
   if (condition) {
     process.stdout.write(`  ok   ${name}\n`)
@@ -161,6 +208,7 @@ async function main() {
   mkdirSync(artifacts, { recursive: true })
   log(`preparing a fresh profile under ${home}`)
   prepareProfile()
+  installExampleFixtures()
   log('starting dsh web')
   const server = startServer()
   let browser
@@ -183,11 +231,11 @@ async function main() {
     if (await sidebar.count()) await sidebar.click()
     await page.waitForTimeout(800)
 
-    // 1. design tab renders through the sandboxed frame
-    await openFile(page, 'basic.design.html')
+    // 1. the documented Aurora example renders through the sandboxed frame
+    await openFile(page, 'aurora-dashboard.design.html')
     check('design tab rendered', (await page.locator('[data-dpr-root]').count()) > 0)
-    const frame = page.frameLocator('iframe.dp-frame[title="basic.design.html"]')
-    await frame.getByRole('button', { name: 'Continue with SSO' }).waitFor({ timeout: 15_000 })
+    const frame = page.frameLocator('iframe.dp-frame[title="aurora-dashboard.design.html"]')
+    await frame.locator('#aurora-app').waitFor({ timeout: 15_000 })
     check('frame bridge booted', true)
     check('frame theme applied', (await frame.locator('html').getAttribute('data-dsh-theme')) !== null)
 
@@ -198,7 +246,7 @@ async function main() {
       if (cursor === 'crosshair') break
       await page.waitForTimeout(100)
     }
-    await frame.getByRole('button', { name: 'Sign in' }).click({ force: true })
+    await frame.getByRole('button', { name: '查看今日报告' }).click({ force: true })
     await page.waitForTimeout(700)
     check('pick created a comment', (await page.locator('.dp-comment').count()) === 1)
     await page.locator('.dp-comment-note').first().fill('移动端把主按钮改成全宽。')
@@ -229,7 +277,7 @@ async function main() {
     const composerAfter = await page.locator('[contenteditable="true"]').first().innerText().catch(() => '')
     check('openai follow-up reached the composer', composerAfter.includes('vertical rhythm'))
 
-    // 3. carousel
+    // 3. carousel (generated test fixture; no longer a bundled example)
     await openFile(page, 'carousel.design.html')
     const carousel = page.frameLocator('iframe.dp-frame[title="carousel.design.html"]')
     check('carousel controls rendered', (await carousel.locator('[data-dsh-design-carousel]').count()) === 1)
@@ -237,23 +285,33 @@ async function main() {
     await page.waitForTimeout(700)
     check('carousel switched variant', (await page.locator('.dp-variant').innerText()) === 'Editorial')
 
-    // 4. design controls
-    await openFile(page, 'tweak.design.html')
-    const player = page.frameLocator('iframe.dp-frame[title="tweak.design.html"]')
+    // 4. the Aurora example's Tweak panel changes the design (the tab stays open)
+    await page.getByRole('tab', { name: /aurora-dashboard\.design\.html/ }).first().click()
+    await page.waitForTimeout(800)
+    const design = page.frameLocator('iframe.dp-frame[title="aurora-dashboard.design.html"]')
     await page.getByRole('button', { name: '设计控件' }).click()
     await page.waitForTimeout(400)
     const panelText = await page.locator('.dp-tweaks').innerText()
-    check('design controls are Chinese', panelText.includes('圆角半径') && panelText.includes('复位'))
-    const before = await player.locator('#player').evaluate((element) => getComputedStyle(element).borderRadius)
-    const slider = page.locator('.dp-tweaks input[type=range]')
+    check(
+      'design controls are Chinese',
+      panelText.includes('主题色') && panelText.includes('图表类型') && panelText.includes('复位'),
+    )
+    const before = (
+      await design.locator('#aurora-app').evaluate((element) => element.style.getPropertyValue('--radius'))
+    ).trim()
+    const slider = page.locator('.dp-tweaks input[type=range]').first()
     await slider.focus()
-    for (let index = 0; index < 4; index += 1) await slider.press('ArrowLeft')
+    for (let index = 0; index < 3; index += 1) await slider.press('ArrowLeft')
     await page.waitForTimeout(700)
-    const after = await player.locator('#player').evaluate((element) => getComputedStyle(element).borderRadius)
+    const after = (
+      await design.locator('#aurora-app').evaluate((element) => element.style.getPropertyValue('--radius'))
+    ).trim()
     check('design control changed the frame', before !== after, `${before} -> ${after}`)
-    await page.getByText('复位', { exact: true }).click()
+    await page.getByText('复位', { exact: true }).first().click()
     await page.waitForTimeout(600)
-    const reset = await player.locator('#player').evaluate((element) => getComputedStyle(element).borderRadius)
+    const reset = (
+      await design.locator('#aurora-app').evaluate((element) => element.style.getPropertyValue('--radius'))
+    ).trim()
     check('design control reset', reset === before, `${reset} vs ${before}`)
 
     // 5. tab-menu entry opens any html file as a design
@@ -276,6 +334,7 @@ async function main() {
   } finally {
     await browser?.close()
     await stopServer(server)
+    removeExampleFixtures()
     if (!keep) rmSync(home, { recursive: true, force: true })
   }
 }
