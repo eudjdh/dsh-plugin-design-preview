@@ -164,8 +164,10 @@ npm run e2e          # headless end-to-end against a throwaway profile
 
 The e2e copies `designs/aurora-dashboard.design.html` into its throwaway
 workspace and generates a small carousel fixture; both temporary files are
-removed afterwards. `fixtures/plain.html` and the `bad`/`full`/`relative`
-fixtures are edge-case test inputs, not examples.
+removed afterwards. `fixtures/plain.html`, `fixtures/bad.design.html`,
+`fixtures/full.design.html` and `fixtures/relative.design.html` are test inputs:
+the e2e covers the tab-menu entry, the invalid-UTF-8 error, the full-document
+path and the relative-asset banner with its built-in-preview fallback.
 
 `lib/` is committed on purpose: a Git dependency is installed with pnpm, which
 blocks dependency build scripts, so the repository must ship its build output.

@@ -25,7 +25,10 @@
   previous demo designs are removed, and the README tutorial and screenshot
   follow the new example.
 - The e2e copies the example into its throwaway workspace and generates a small
-  carousel fixture, then removes both temporary files.
+  carousel fixture, then removes both temporary files. It also covers the
+  boundary fixtures: invalid UTF-8 (decode error), a complete HTML document
+  (inline script and theme) and relative assets (banner plus the built-in
+  preview fallback).
 
 ## 0.2.0 — 2026-12-01
 

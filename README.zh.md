@@ -111,7 +111,7 @@ npm test
 npm run e2e          # 用临时 profile 跑无头端到端
 ```
 
-e2e 会把 `designs/aurora-dashboard.design.html` 复制到临时工作区，并生成一个小的轮播测试文件；跑完会删除这两个临时文件。`fixtures/plain.html` 以及 `bad`/`full`/`relative` 是边界测试输入，不是示例。
+e2e 会把 `designs/aurora-dashboard.design.html` 复制到临时工作区，并生成一个小的轮播测试文件；跑完会删除这两个临时文件。`fixtures/plain.html`、`bad.design.html`、`full.design.html`、`relative.design.html` 是测试输入：e2e 分别覆盖 Tab 菜单入口、非法 UTF-8 错误、完整文档和相对资源横幅及其内置预览兜底。
 
 `lib/` 是刻意提交的：Git 依赖由 pnpm 安装，而 pnpm 会拦截依赖的构建脚本，所以仓库必须自带构建产物。**不要**加 `prepare` 脚本。
 

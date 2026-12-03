@@ -5,7 +5,8 @@
  * Boots `dsh web` with DSH_HOME under the repo, links this package into the
  * fresh profile, drives the real GUI in headless Chromium, and checks the
  * flows that unit tests cannot: tab routing, the frame bridge, annotation,
- * feedback prefill, carousel, design controls and the tab-menu entry.
+ * feedback prefill, carousel, design controls, boundary fixtures and the
+ * tab-menu entry.
  *
  *   node scripts/e2e.mjs [--keep] [--port 3097]
  */
@@ -314,7 +315,47 @@ async function main() {
     ).trim()
     check('design control reset', reset === before, `${reset} vs ${before}`)
 
-    // 5. tab-menu entry opens any html file as a design
+    // 5. boundary fixtures: invalid UTF-8, a full document, relative assets
+    await openFile(page, 'bad.design.html')
+    await page.waitForTimeout(600)
+    check(
+      'invalid UTF-8 shows the decode error',
+      (await page.locator('.dp-empty').last().innerText()).includes('UTF-8'),
+    )
+    check(
+      'invalid UTF-8 reports not-utf8',
+      (await page.locator('.dp-empty-code').last().innerText()).includes('not-utf8'),
+    )
+
+    await openFile(page, 'full.design.html')
+    const full = page.frameLocator('iframe.dp-frame[title="full.design.html"]')
+    await full.locator('#full-doc').waitFor({ timeout: 15_000 })
+    check('full document renders', (await full.locator('#full-doc').innerText()).includes('Full document'))
+    check(
+      'full document script ran',
+      (await full.locator('#full-status').getAttribute('data-booted')) === 'yes',
+    )
+    check('full document theme applied', (await full.locator('html').getAttribute('data-dsh-theme')) !== null)
+
+    await openFile(page, 'relative.design.html')
+    const relative = page.frameLocator('iframe.dp-frame[title="relative.design.html"]')
+    await relative.locator('#relative-design').waitFor({ timeout: 15_000 })
+    await page.waitForTimeout(900)
+    check(
+      'relative assets are reported',
+      (await page.locator('.dp-banner').filter({ hasText: '相对资源' }).count()) === 1,
+    )
+    const fallback = page.getByRole('button', { name: '用内置 HTML 预览打开' })
+    check('relative assets offer the built-in preview', (await fallback.count()) === 1)
+    if (await fallback.count() === 1) {
+      const beforeTabs = await page.getByRole('tab', { name: /relative\.design\.html/ }).count()
+      await fallback.first().click()
+      await page.waitForTimeout(1200)
+      const afterTabs = await page.getByRole('tab', { name: /relative\.design\.html/ }).count()
+      check('built-in preview opens from the relative banner', afterTabs === beforeTabs + 1)
+    }
+
+    // 6. tab-menu entry opens any html file as a design
     await page.getByRole('tab', { name: 'Files' }).first().click()
     await page.waitForTimeout(500)
     await page.getByText('plain.html', { exact: true }).first().click()
