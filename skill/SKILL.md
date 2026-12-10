@@ -28,6 +28,10 @@ Do not use it for production UI code, for pages that need a build step, or for p
 - Design the full screen, not a wireframe: real copy, sensible spacing, a clear type scale, and at least the default/hover/active states of primary controls.
 - Use semantic elements (`header`, `nav`, `main`, `section`, `button`) and `aria-label` on icon-only controls.
 - Use realistic placeholder data; never leave `Lorem ipsum` unless the user asks for it.
+- **Make the primary interactions real.** A preview is a live page, not a screenshot:
+  tabs, filters, toggles and buttons should respond with inline JavaScript, with
+  sensible hover/active/empty states and no dead primary controls or `href="#"`
+  placeholders. Where it helps the review, expose the key variables through `Tweak`.
 - Design for the DSH preview's device presets: 390×844 (mobile), 768×1024 (tablet), 1280×800 (desktop). Avoid horizontal overflow at 390 px.
 - Keep the page background intentional; the preview frames the document with a neutral canvas.
 
@@ -99,6 +103,8 @@ The preview supplies a `Tweak` helper that binds controls to the properties of y
 - `addToggle(object, property, { label?, reference? })`
 - `addSelect(object, property, { options, label?, reference? })` — options are strings or `{ label, value }`.
 - The helper writes the property, then calls `onChange`; keep `onChange` a pure local render function.
+- Keep `onChange` defensive: a thrown error is shown in the preview as a Tweak
+  render error, so fix it rather than shipping a control with no effect.
 - Use at most 12 controls per component and 12 options per select.
 - Never build your own controls panel or wire host callbacks; that is the preview's job.
 
@@ -137,6 +143,8 @@ After writing the file, append the `design-preview` fence above so the design ap
 - [ ] Renders at 390 px without horizontal scrolling.
 - [ ] Dark and light both readable (`light-dark()` or `[data-dsh-theme]`).
 - [ ] Variants (if any) use `data-variant`, first visible, others `hidden`.
+- [ ] Primary interactions (tabs, filters, toggles) work in browse mode; no dead primary controls.
+- [ ] Inline scripts are defensive; the Tweak `onChange` does not throw.
 - [ ] Tweak use is guarded by `if (globalThis.Tweak)`.
 - [ ] No carousel or control-panel JavaScript.
 - [ ] The reply includes a `design-preview` fence with the file path.

@@ -22,7 +22,7 @@ corepack enable pnpm
 
 # 从 release tag 安装
 node scripts/install.mjs --profile web \
-  --spec "git+https://github.com/eudjdh/dsh-plugin-design-preview.git#v0.3.0"
+  --spec "git+https://github.com/eudjdh/dsh-plugin-design-preview.git#v0.3.1"
 
 # 或本地开发时用 link
 node scripts/install.mjs --profile web \
@@ -43,7 +43,7 @@ node scripts/install.mjs --profile web \
 2. 在回复里审阅这张卡片：
    - **设备**：铺满 / 390×844 / 768×1024 / 1280×800，支持缩放和适配宽度。
    - **标注**：点击元素添加批注，Esc 退出。
-   - **批注**：编辑、定位、删除；按文件持久化。
+   - **批注**：编辑、定位、删除；按文件版本持久化。设计稿一改就开始新一轮审阅（旧版本的批注保留在本地存档中）。
    - **设计控件**：Tweak 面板。Aurora 示例声明了 3 组共 21 个控件：
      - **页面外观**：主题色、圆角、界面密度、字号缩放、卡片风格、侧栏、团队动态、主视觉渐变、指标迷你图。
      - **收入趋势**：图表类型（面积/柱状/折线）、时间范围（7/30/90 天）、图表高度、目标线、网格、图表色、图例。
@@ -69,7 +69,7 @@ title: Aurora 星图 · 运营看板
 
 ### 设计稿可以用的东西
 
-- 自包含 HTML/CSS/JS；片段（不带 `<html>`）或完整文档都行。
+- 自包含 HTML/CSS/JS；片段（不带 `<html>`）或完整文档都行。标签页、筛选、开关等内联 JavaScript 会在沙箱里执行——主要交互要做成真的，不要只做静态截图。
 - 白名单 CDN：`cdn.tailwindcss.com`、`cdn.jsdelivr.net`、`unpkg.com`、`esm.sh`、`fonts.googleapis.com`、`fonts.gstatic.com`。
 - `.viz-carousel` + `data-variant` 子元素——前后按钮、计数、命名选择器由预览提供（Aurora 示例没有用轮播，功能仍可用）。
 - `new Tweak({ container, onChange })`——设计稿只声明控件，面板由预览渲染。Aurora 示例用了 3 组 21 个控件，覆盖页面外观、实时图表和表格筛选。

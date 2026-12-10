@@ -11,7 +11,7 @@ import type { ComponentType, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { DESIGN_KIND } from '../src/shared/constants.ts'
-import { fileAddressOf } from '../src/shared/address.ts'
+import { fileAddressOf, revisionOf } from '../src/shared/address.ts'
 import { makeDesignFence } from '../src/client/DesignCard.tsx'
 import type { DesignFenceProps } from '../src/client/DesignCard.tsx'
 import type { DesignContext } from '../src/client/platform.ts'
@@ -101,7 +101,7 @@ describe('inline design fence', () => {
     expect(container.textContent).toContain('Login')
     expect(container.textContent).toContain('a.design.html')
     expect(surfaceProps.current).toMatchObject({
-      commentKey: 'abs:/ws/design/a.design.html',
+      commentKey: `abs:/ws/design/a.design.html#${revisionOf(documentState.value.html)}`,
       feedbackPath: '/ws/design/a.design.html',
       seat: 'card',
     })

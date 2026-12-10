@@ -312,6 +312,9 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
         resolution: bridge.state.resolution,
       })
       await deliver(text)
+      // Sending ends the review pass: leave annotation mode so the next click
+      // on the design interacts with it instead of opening another pin.
+      props.onAnnotate(false)
     } finally {
       setSending(false)
     }
@@ -325,6 +328,7 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     preset.height,
     preset.width,
     props.feedbackPath,
+    props.onAnnotate,
     scale,
     scheme,
     t,

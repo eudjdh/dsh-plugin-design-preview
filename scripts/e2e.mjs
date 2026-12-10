@@ -11,7 +11,7 @@
  *   node scripts/e2e.mjs [--keep] [--port 3097]
  */
 import { chromium } from 'playwright-core'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, relative, resolve, dirname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -314,6 +314,45 @@ async function main() {
       await design.locator('#aurora-app').evaluate((element) => element.style.getPropertyValue('--radius'))
     ).trim()
     check('design control reset', reset === before, `${reset} vs ${before}`)
+
+    // 4b. every control kind applies to the design, and the design itself is interactive
+    await page.locator('.dp-tweaks input[type=color]').first().fill('#ff0000')
+    await page.waitForTimeout(500)
+    check(
+      'color control applies',
+      (
+        await design.locator('#aurora-app').evaluate((element) => element.style.getPropertyValue('--accent'))
+      ).trim() === '#ff0000',
+    )
+    await page.locator('.dp-tweaks input[type=checkbox]').first().uncheck()
+    await page.waitForTimeout(500)
+    check(
+      'toggle control applies',
+      (await design.locator('#aurora-app').getAttribute('data-activity')) === 'off',
+    )
+    await page.locator('.dp-tweaks select').nth(3).selectOption('bar')
+    await page.waitForTimeout(600)
+    check('select control redraws the chart', (await design.locator('#au-chart-svg rect.au-bar').count()) > 0)
+    await page.locator('.dp-tweaks select').last().selectOption('refunded')
+    await page.waitForTimeout(500)
+    check(
+      'select control filters the orders',
+      (await design.locator('#au-order-scope').innerText()).includes('已退款'),
+    )
+    await design.getByRole('tab', { name: '订单' }).click()
+    await page.waitForTimeout(500)
+    check(
+      'design tabs are interactive',
+      (await design.locator('#au-chart-title').innerText()).includes('订单'),
+    )
+
+    // 4c. a new file revision starts with a clean comment list
+    appendFileSync(tempDesign, '\n<!-- revision 2 -->\n')
+    await page.waitForTimeout(1500)
+    check(
+      'comments reset when the design changes',
+      (await page.locator('.dp-comment').count()) === 0,
+    )
 
     // 5. boundary fixtures: invalid UTF-8, a full document, relative assets
     await openFile(page, 'bad.design.html')

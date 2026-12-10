@@ -7,7 +7,7 @@
  */
 import { useCallback, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import { commentKeyOf, parseFileAddress } from '../shared/address'
+import { commentKeyOf, parseFileAddress, revisionOf } from '../shared/address'
 import { DesignSurface } from './DesignSurface'
 import { useDesignDocument } from './hooks/useDesignDocument'
 import { useDeveloperTools } from './hooks/useUiState'
@@ -35,7 +35,11 @@ export function makeDesignTab(ctx: DesignContext): (props: DesignTabProps) => Re
     const docVersion = suspended ? appliedVersion.current : version
     const document = useDesignDocument(ctx, sessionId, tab.contentId, docVersion, enabled)
 
-    const commentKey = commentKeyOf(info.value?.absolutePath, tab.contentId)
+    // Include the loaded content in the key so a new file version starts a
+    // clean comment list; 'pending' keeps the loading frame from borrowing the
+    // previous version's comments.
+    const revision = document.html === null ? 'pending' : revisionOf(document.html)
+    const commentKey = commentKeyOf(info.value?.absolutePath, tab.contentId, revision)
     const updateAvailable = suspended && version !== appliedVersion.current
 
     const bindRefresh = useCallback(

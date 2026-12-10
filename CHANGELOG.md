@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.1 — 2026-12-10
+
+- Comments are keyed by file **and content revision**: editing a design starts a
+  fresh review instead of carrying stale pins into the new layout.
+- Sending feedback leaves annotation mode, so the next click on the design
+  interacts with the page instead of opening another pin.
+- A `Tweak` control whose `onChange` throws now surfaces a preview error instead
+  of silently appearing to do nothing.
+- The bundled skill now requires real primary interactions (tabs, filters,
+  toggles) and a defensive `onChange`; its checklist covers both.
+
 ## 0.3.0 — 2026-12-03
 
 - The design preview now renders **inside the assistant's chat reply** as an

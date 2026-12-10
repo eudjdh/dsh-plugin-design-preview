@@ -77,10 +77,30 @@ export function isHtmlFileAddress(address: string): boolean {
 }
 
 /**
- * Stable persistence key for a file: the Host absolute path when known,
- * otherwise the address. Keeping it independent of the Session id means the
- * same workspace file shares comments across Sessions.
+ * Short, stable revision tag for a document's text.
+ *
+ * Comments are keyed by file **and** revision: reviewing v1 and then editing
+ * the same file must not carry stale pins into v2. FNV-1a is enough here — the
+ * tag only has to change when the content changes, not resist collisions.
  */
-export function commentKeyOf(absolutePath: string | undefined, address: string): string {
-  return absolutePath !== undefined && absolutePath.length > 0 ? `abs:${absolutePath}` : `addr:${address}`
+export function revisionOf(text: string): string {
+  let hash = 0x811c9dc5
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(36)
+}
+
+/**
+ * Stable persistence key for one version of a file: the Host absolute path when
+ * known, otherwise the address, plus the content revision when available.
+ *
+ * Keeping it independent of the Session id means the same workspace file shares
+ * comments across Sessions; including the revision means a new file version
+ * starts a clean review instead of inheriting the previous layout's pins.
+ */
+export function commentKeyOf(absolutePath: string | undefined, address: string, revision?: string): string {
+  const base = absolutePath !== undefined && absolutePath.length > 0 ? `abs:${absolutePath}` : `addr:${address}`
+  return revision !== undefined && revision.length > 0 ? `${base}#${revision}` : base
 }

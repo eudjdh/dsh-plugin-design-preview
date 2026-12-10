@@ -32,7 +32,7 @@ corepack enable pnpm
 
 # From the release tag
 node scripts/install.mjs --profile web \
-  --spec "git+https://github.com/eudjdh/dsh-plugin-design-preview.git#v0.3.0"
+  --spec "git+https://github.com/eudjdh/dsh-plugin-design-preview.git#v0.3.1"
 
 # Or from a local checkout while developing
 node scripts/install.mjs --profile web \
@@ -57,7 +57,7 @@ Ask the agent to show that file, or ask for a new design in the same style.
 2. Review the card in the reply:
    - **Device** — fill, 390×844, 768×1024, 1280×800; zoom and fit-to-width.
    - **Annotate** — click an element to pin a comment. Esc leaves the mode.
-   - **Comments** — edit, locate and delete comments; they persist per file.
+   - **Comments** — edit, locate and delete comments; they persist per file version. Editing a design starts a fresh review (the previous version's comments stay archived locally).
    - **Design controls** — the Tweak panel. The Aurora example declares 21
      controls in three groups:
      - **页面外观** — accent, radius, density, font scale, card style, sidebar,

@@ -126,6 +126,10 @@ const reportError = (message: string): void => {
 }
 
 window.addEventListener('error', (event) => reportError(event.message || 'Script error'))
+window.addEventListener('dsh-design-tweak-error', (event) => {
+  const detail = (event as CustomEvent<unknown>).detail
+  reportError(`Tweak onChange failed: ${detail instanceof Error ? detail.message : String(detail)}`)
+})
 window.addEventListener('unhandledrejection', (event) => {
   const reason = event.reason
   reportError(reason instanceof Error ? reason.message : String(reason))

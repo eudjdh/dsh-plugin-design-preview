@@ -6,6 +6,7 @@ import {
   isDesignPath,
   isHtmlFileAddress,
   parseFileAddress,
+  revisionOf,
 } from '../src/shared/address.ts'
 
 describe('parseFileAddress', () => {
@@ -61,6 +62,22 @@ describe('commentKeyOf', () => {
   it('prefers the absolute path so sessions share comments', () => {
     expect(commentKeyOf('/w/a.design.html', 'dsh-resource://x')).toBe('abs:/w/a.design.html')
     expect(commentKeyOf(undefined, 'dsh-resource://x')).toBe('addr:dsh-resource://x')
+  })
+
+  it('separates comments by content revision', () => {
+    const v1 = revisionOf('<h1>v1</h1>')
+    const v2 = revisionOf('<h1>v2</h1>')
+    expect(v1).not.toBe(v2)
+    expect(commentKeyOf('/w/a.design.html', 'x', v1)).toBe(`abs:/w/a.design.html#${v1}`)
+    expect(commentKeyOf('/w/a.design.html', 'x', v1)).not.toBe(commentKeyOf('/w/a.design.html', 'x', v2))
+    expect(commentKeyOf('/w/a.design.html', 'x')).toBe('abs:/w/a.design.html')
+  })
+})
+
+describe('revisionOf', () => {
+  it('is stable for identical text and changes with the content', () => {
+    expect(revisionOf('<main>same</main>')).toBe(revisionOf('<main>same</main>'))
+    expect(revisionOf('<main>v1</main>')).not.toBe(revisionOf('<main>v2</main>'))
   })
 })
 

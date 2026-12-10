@@ -9,7 +9,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { commentKeyOf, fileAddressOf } from '../shared/address'
+import { commentKeyOf, fileAddressOf, revisionOf } from '../shared/address'
 import { DESIGN_KIND } from '../shared/constants'
 import { DesignSurface } from './DesignSurface'
 import { Icon } from './components/Icon'
@@ -64,7 +64,15 @@ export function makeDesignFence(ctx: DesignContext): (props: DesignFenceProps) =
     )
     const path = parsed?.path ?? ''
     const absolutePath = document.absolutePath
-    const commentKey = useMemo(() => commentKeyOf(absolutePath, `fence:${path}`), [absolutePath, path])
+    const commentKey = useMemo(
+      () =>
+        commentKeyOf(
+          absolutePath,
+          `fence:${path}`,
+          document.html === null ? 'pending' : revisionOf(document.html),
+        ),
+      [absolutePath, document.html, path],
+    )
     const address = useMemo(
       () => (absolutePath === undefined ? undefined : fileAddressOf(props.sessionId, absolutePath)),
       [absolutePath, props.sessionId],
