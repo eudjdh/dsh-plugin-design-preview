@@ -51,6 +51,19 @@
   #aurora-app strong { font-weight: 650; }
   #aurora-app :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
   #aurora-app ::selection { background: var(--accent-soft); }
+  .au-dialog {
+    width: min(420px, calc(100% - 32px)); max-height: calc(100% - 32px);
+    padding: 20px; border: 1px solid var(--line); border-radius: var(--radius);
+    background: var(--surface); color: var(--text); box-shadow: var(--shadow);
+  }
+  .au-dialog::backdrop { background: rgba(12, 16, 27, .55); }
+  #aurora-app .au-dialog h2 { font-size: 1.2em; margin-bottom: 8px; }
+  #aurora-app .au-dialog p, .au-dialog textarea { margin-bottom: 14px; }
+  .au-dialog textarea {
+    display: block; width: 100%; min-height: 110px; padding: 8px;
+    border: 1px solid var(--line); border-radius: 8px;
+    background: var(--surface-2); color: var(--text); resize: vertical;
+  }
 
   .au-rail {
     position: sticky; top: 0; z-index: 30;
@@ -493,8 +506,8 @@
           <h1>早上好，林晚</h1>
           <p class="au-hero-sub">今天有 <strong>18</strong> 笔新订单、<strong>3</strong> 个待处理退款，渠道整体转化率 <strong>4.8%</strong>。抖音渠道的<strong>秋冬专场</strong>正在放量。</p>
           <div class="au-hero-actions">
-            <button type="button" class="au-btn au-btn-primary">查看今日报告</button>
-            <button type="button" class="au-btn au-btn-ghost">导出数据</button>
+            <button type="button" class="au-btn au-btn-primary" data-au-dialog="au-report">查看今日报告</button>
+            <button type="button" class="au-btn au-btn-ghost" data-au-dialog="au-export">导出数据</button>
           </div>
         </div>
         <div class="au-hero-side" aria-label="本月目标完成度">
@@ -570,7 +583,7 @@
         <article class="au-card au-orders" id="au-orders-card" aria-label="最近订单">
           <div class="au-card-head">
             <div class="au-card-title"><h2>最近订单</h2><p id="au-order-scope">全部状态 · 8 单</p></div>
-            <button type="button" class="au-btn au-btn-ghost au-btn-sm">查看全部</button>
+            <button type="button" class="au-btn au-btn-ghost au-btn-sm" id="au-all-orders">查看全部</button>
           </div>
           <div class="au-table-wrap">
             <table class="au-table">
@@ -598,6 +611,18 @@
       </section>
     </main>
   </div>
+  <dialog class="au-dialog" id="au-report" aria-labelledby="au-report-title">
+    <h2 id="au-report-title">今日经营报告</h2>
+    <p>新增 18 笔订单，仍有 3 笔退款需要处理。渠道整体转化率为 4.8%。</p>
+    <p>本月已完成销售目标的 72%，按当前进度预计提前 4 天达成。</p>
+    <button type="button" class="au-btn au-btn-primary" data-au-close>关闭</button>
+  </dialog>
+  <dialog class="au-dialog" id="au-export" aria-labelledby="au-export-title">
+    <h2 id="au-export-title">订单数据（CSV）</h2>
+    <p>选中并复制下方数据，可粘贴到电子表格中。</p>
+    <textarea id="au-export-data" aria-label="订单 CSV 数据" readonly></textarea>
+    <button type="button" class="au-btn au-btn-primary" data-au-close>关闭</button>
+  </dialog>
 </div>
 <div class="au-scrim" id="au-scrim" hidden></div>
 
@@ -811,12 +836,16 @@
       chartLegend.hidden = !state.legend;
     }
 
+    function filteredOrders() {
+      return state.status === 'all' ? ORDERS : ORDERS.filter((order) => order.status === state.status);
+    }
+
     function renderOrders() {
       app.dataset.table = state.tableDensity;
       app.dataset.avatars = state.avatars ? 'on' : 'off';
       app.dataset.source = state.source ? 'on' : 'off';
       const filterLabel = FILTERS[state.status] || FILTERS.all;
-      const filtered = state.status === 'all' ? ORDERS : ORDERS.filter((order) => order.status === state.status);
+      const filtered = filteredOrders();
       const shown = filtered.slice(0, Number(state.tableRows) || 6);
       orderScope.textContent = filterLabel + ' · ' + filtered.length + ' 单';
 
@@ -840,6 +869,25 @@
           '</tr>';
       }).join('');
     }
+
+    for (const trigger of app.querySelectorAll('[data-au-dialog]')) {
+      trigger.addEventListener('click', () => {
+        const dialog = document.getElementById(trigger.dataset.auDialog);
+        if (dialog.id === 'au-export') {
+          const rows = filteredOrders().map((order) => [order.id, order.name, order.channel, order.amount, STATUS[order.status].label].join(','));
+          dialog.querySelector('textarea').value = ['订单,客户,来源,金额,状态', ...rows].join('\n');
+        }
+        dialog.showModal();
+      });
+    }
+    for (const button of app.querySelectorAll('[data-au-close]')) {
+      button.addEventListener('click', () => button.closest('dialog').close());
+    }
+    document.getElementById('au-all-orders').addEventListener('click', () => {
+      state.status = 'all';
+      state.tableRows = ORDERS.length;
+      renderOrders();
+    });
 
     for (const tab of metricTabs) {
       tab.addEventListener('click', () => {

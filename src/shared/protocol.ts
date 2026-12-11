@@ -8,6 +8,7 @@
 import type {
   AnnotateMode,
   ColorScheme,
+  CommentInteraction,
   DesignComment,
   ElementSnapshot,
   FrameCapabilities,
@@ -15,7 +16,9 @@ import type {
   Rect,
   TweakGroup,
   VariantState,
+  WidgetState,
 } from './types.ts'
+import { MAX_CAPTURED_CONTROLS, MAX_WIDGET_STATE_LENGTH } from './constants.ts'
 
 export const PROTOCOL_VERSION = 1 as const
 
@@ -26,7 +29,7 @@ export type FrameMessage =
   /** First contact; the host answers with a MessagePort. */
   | { v: 1; type: 'hello' }
   | { v: 1; type: 'ready'; capabilities: FrameCapabilities }
-  | { v: 1; type: 'pick'; selector: string; snapshot: ElementSnapshot; rect: Rect }
+  | { v: 1; type: 'pick'; selector: string; snapshot: ElementSnapshot; rect: Rect; variant?: string; interaction?: CommentInteraction }
   | { v: 1; type: 'escape' }
   | { v: 1; type: 'tweaks'; groups: readonly TweakGroup[] }
   | { v: 1; type: 'variant'; variant: VariantState }
@@ -34,14 +37,15 @@ export type FrameMessage =
   | { v: 1; type: 'error'; message: string }
   | { v: 1; type: 'follow-up'; prompt: string }
   | { v: 1; type: 'open-external'; href: string }
-  | { v: 1; type: 'widget-state'; state: unknown }
+  | { v: 1; type: 'widget-state'; state: WidgetState }
   | { v: 1; type: 'resolved'; results: readonly { readonly id: string; readonly ok: boolean; readonly rect?: Rect }[] }
 
 export type HostMessage =
   | { v: 1; type: 'mode'; mode: AnnotateMode }
   | { v: 1; type: 'theme'; scheme: ColorScheme }
   | { v: 1; type: 'comments'; comments: readonly PinTarget[] }
-  | { v: 1; type: 'scroll-to'; id: string }
+  | { v: 1; type: 'scroll-to'; id: string; interaction?: CommentInteraction }
+  | { v: 1; type: 'return-to-preview' }
   | { v: 1; type: 'flash'; selector: string }
   | { v: 1; type: 'tweak-set'; groupId: string; controlId: string; value: number | string | boolean }
   | { v: 1; type: 'tweak-reset'; groupId: string }
@@ -61,6 +65,7 @@ export interface PinTarget {
   readonly id: string
   readonly selector: string
   readonly snapshot?: ElementSnapshot
+  readonly variant?: string
 }
 
 const MAX_TEXT = 200_000
@@ -72,6 +77,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isString(value: unknown, max = MAX_TEXT): value is string {
   return typeof value === 'string' && value.length <= max
+}
+
+function isPinTarget(value: unknown): value is PinTarget {
+  return (
+    isRecord(value) &&
+    isString(value['id'], 200) &&
+    isString(value['selector'], 4_000) &&
+    (value['snapshot'] === undefined || isSnapshot(value['snapshot'])) &&
+    (value['variant'] === undefined || isString(value['variant'], 200))
+  )
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -88,7 +103,7 @@ function isRect(value: unknown): value is Rect {
   )
 }
 
-function isSnapshot(value: unknown): value is ElementSnapshot {
+export function isSnapshot(value: unknown): value is ElementSnapshot {
   if (!isRecord(value)) return false
   const styles = value['styles']
   if (!isRecord(styles)) return false
@@ -99,9 +114,36 @@ function isSnapshot(value: unknown): value is ElementSnapshot {
   return (
     isString(value['tag'], 80) &&
     isString(value['text'], 2_000) &&
+    (value['textFingerprint'] === undefined || isString(value['textFingerprint'], 40)) &&
+    (value['anchor'] === undefined || isString(value['anchor'], 240)) &&
+    (value['accessibleName'] === undefined || isString(value['accessibleName'], 200)) &&
     Array.isArray(classes) &&
     classes.length <= 64 &&
     classes.every((item) => isString(item, 200))
+  )
+}
+
+export function isWidgetState(value: unknown): value is WidgetState {
+  if (value === null) return true
+  if (!isRecord(value)) return false
+  try {
+    return JSON.stringify(value).length <= MAX_WIDGET_STATE_LENGTH
+  } catch {
+    return false
+  }
+}
+
+export function isCommentInteraction(value: unknown): value is CommentInteraction {
+  if (!isRecord(value) || !isWidgetState(value['widgetState'])) return false
+  const controls = value['controls']
+  return Array.isArray(controls) && controls.length <= MAX_CAPTURED_CONTROLS && controls.every((control) =>
+    isRecord(control) &&
+    isString(control['groupId'], 120) &&
+    isString(control['controlId'], 120) &&
+    (control['bindingKey'] === undefined || isString(control['bindingKey'], 1_200)) &&
+    isString(control['label'], 200) &&
+    (isFiniteNumber(control['value']) || isString(control['value'], 200) || typeof control['value'] === 'boolean') &&
+    (control['unit'] === undefined || isString(control['unit'], 24)),
   )
 }
 
@@ -151,7 +193,13 @@ export function isFrameMessage(value: unknown): value is FrameMessage {
       )
     }
     case 'pick':
-      return isString(value['selector']) && isSnapshot(value['snapshot']) && isRect(value['rect'])
+      return (
+        isString(value['selector']) &&
+        isSnapshot(value['snapshot']) &&
+        isRect(value['rect']) &&
+        (value['variant'] === undefined || isString(value['variant'], 200)) &&
+        (value['interaction'] === undefined || isCommentInteraction(value['interaction']))
+      )
     case 'escape':
       return true
     case 'tweaks': {
@@ -196,7 +244,7 @@ export function isFrameMessage(value: unknown): value is FrameMessage {
     case 'open-external':
       return isString(value['href'], 2_000)
     case 'widget-state':
-      return JSON.stringify(value['state'] ?? null).length <= 64_000
+      return isWidgetState(value['state'])
     case 'resolved': {
       const results = value['results']
       return (
@@ -233,17 +281,13 @@ export function isHostMessage(value: unknown): value is HostMessage {
       return (
         Array.isArray(comments) &&
         comments.length <= MAX_ARRAY &&
-        comments.every(
-          (comment) =>
-            isRecord(comment) &&
-            isString(comment['id'], 200) &&
-            isString(comment['selector'], 4_000) &&
-            (comment['snapshot'] === undefined || isSnapshot(comment['snapshot'])),
-        )
+        comments.every(isPinTarget)
       )
     }
     case 'scroll-to':
-      return isString(value['id'], 200)
+      return isString(value['id'], 200) && (value['interaction'] === undefined || isCommentInteraction(value['interaction']))
+    case 'return-to-preview':
+      return true
     case 'flash':
       return isString(value['selector'], 4_000)
     case 'tweak-set': {
@@ -275,12 +319,7 @@ export function isInitMessage(value: unknown): value is InitMessage {
     (value['language'] === 'zh' || value['language'] === 'en') &&
     (value['mode'] === 'browse' || value['mode'] === 'annotate') &&
     Array.isArray(value['comments']) &&
-    value['comments'].every(
-      (comment) =>
-        isRecord(comment) &&
-        isString(comment['id'], 200) &&
-        isString(comment['selector'], 4_000) &&
-        (comment['snapshot'] === undefined || isSnapshot(comment['snapshot'])),
-    )
+    value['comments'].length <= MAX_ARRAY &&
+    value['comments'].every(isPinTarget)
   )
 }

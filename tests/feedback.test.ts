@@ -75,4 +75,56 @@ describe('buildFeedback', () => {
     }
     expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort())
   })
+
+  it('reports each comment’s captured view across devices and variants', () => {
+    const text = buildFeedback({
+      t,
+      path: 'versions/login.design.html',
+      viewport: '900×500 (100%)',
+      scheme: 'light',
+      variant: { count: 2, index: 1, name: 'Sending variant' },
+      tweaks: [],
+      comments: [
+        {
+          ...comment('a', 'mobile action'),
+          view: { device: 'mobile', width: 390, height: 844, scale: 1, fit: true, scheme: 'dark', variant: 'Compact' },
+          interaction: {
+            controls: [{ groupId: 't1', controlId: 't1-1', label: 'Orders / Status', value: 'refunded' }],
+            widgetState: { data: 'private widget data' },
+          },
+        },
+        { ...comment('b', 'desktop action'), view: { device: 'desktop', width: 1280, height: 800, scale: 0.75, fit: false, scheme: 'light', variant: 'Editorial' } },
+      ],
+      resolution: {},
+    })
+    expect(text).toContain('View when marked: 390×844 (100%) · Dark · Compact')
+    expect(text).toContain('View when marked: 1280×800 (75%) · Light · Editorial')
+    expect(text).toContain('Design controls when marked: Orders / Status=refunded')
+    expect(text).not.toContain('private widget data')
+    expect(text).not.toContain('Sending variant')
+  })
+
+  it('lists identical settings once and preserves different settings on their own comments', () => {
+    const status = { groupId: 'orders', controlId: 'status', label: 'Orders / Status', value: 'refunded' }
+    const radius = { groupId: 'player', controlId: 'radius', label: 'Player / Radius', value: 18, unit: 'px' }
+    const text = buildFeedback({
+      t,
+      path: 'design.html',
+      viewport: '390×844',
+      scheme: 'light',
+      variant: null,
+      tweaks: [],
+      comments: [
+        { ...comment('first', 'one'), interaction: { controls: [status, radius], widgetState: null } },
+        { ...comment('second', 'two'), interaction: { controls: [radius, status], widgetState: { filter: 'local' } } },
+        { ...comment('third', 'three'), interaction: { controls: [{ ...status, value: 'paid' }], widgetState: null } },
+      ],
+      resolution: {},
+    })
+    expect(text.match(/Orders \/ Status=refunded/g)).toHaveLength(1)
+    expect(text.match(/Design controls when marked: Settings 1/g)).toHaveLength(2)
+    expect(text).toContain('Design controls when marked (Settings 1): Orders / Status=refunded; Player / Radius=18px')
+    expect(text).toMatch(/3\. .*\n   - Design controls when marked: Orders \/ Status=paid/)
+    expect(text).not.toContain('filter')
+  })
 })

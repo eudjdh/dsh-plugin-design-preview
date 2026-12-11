@@ -28,10 +28,16 @@ Do not use it for production UI code, for pages that need a build step, or for p
 - Design the full screen, not a wireframe: real copy, sensible spacing, a clear type scale, and at least the default/hover/active states of primary controls.
 - Use semantic elements (`header`, `nav`, `main`, `section`, `button`) and `aria-label` on icon-only controls.
 - Use realistic placeholder data; never leave `Lorem ipsum` unless the user asks for it.
-- **Make the primary interactions real.** A preview is a live page, not a screenshot:
-  tabs, filters, toggles and buttons should respond with inline JavaScript, with
-  sensible hover/active/empty states and no dead primary controls or `href="#"`
-  placeholders. Where it helps the review, expose the key variables through `Tweak`.
+- **Implement the primary interactions in the HTML.** Tabs switch visible
+  panels, filters change the displayed results, and toggles change state.
+  Use native controls such as `<details>` when they fit. Bind local click and
+  change handlers after the markup, before optional CDN or `Tweak` setup, so
+  the page's core interactions work without those dependencies.
+- Before returning the file, use an available browser tool to click through
+  the primary flow and check a visible state change. For example, choose a
+  filter and verify that the rows change. When no browser tool is available,
+  check every primary control's handler and tell the user which interactions
+  still need a browser check.
 - Design for the DSH preview's device presets: 390×844 (mobile), 768×1024 (tablet), 1280×800 (desktop). Avoid horizontal overflow at 390 px.
 - Keep the page background intentional; the preview frames the document with a neutral canvas.
 
@@ -85,6 +91,10 @@ The preview supplies a `Tweak` helper that binds controls to the properties of y
     player.style.setProperty('--accent', state.accent);
     player.querySelector('button').textContent = state.playing ? 'Pause' : 'Play';
   }
+  player.querySelector('button').addEventListener('click', () => {
+    state.playing = !state.playing;
+    render();
+  });
   render();
 
   if (globalThis.Tweak) {
@@ -113,7 +123,7 @@ The preview supplies a `Tweak` helper that binds controls to the properties of y
 Optional, for artifacts that already target Codex's widget host:
 
 - `window.openai.theme` / `visualizationTheme`: `"light"` or `"dark"`.
-- `window.openai.widgetState` and `setWidgetState(next)`: small per-preview state. Keep it under 16 KiB.
+- `window.openai.widgetState` and `setWidgetState(next)`: small per-preview state for user-selected filters, tabs or other local view settings. Keep it under 16 KiB. Read the initial state and apply incoming `openai:set_globals` events that include `detail.globals.widgetState` so locating a comment can restore that view. Publish changes from user actions and render restored state in the event handler.
 - `window.openai.sendFollowUpMessage({ prompt })`: asks the preview to put a message into the chat composer. Use it only from a deliberate user gesture.
 
 ## Show it in the reply
@@ -128,6 +138,10 @@ path: design/login.design.html
 
 - The fence body is the path; optional `title: ...` and `height: 360-900` lines are allowed, or a JSON object with `path`, `title`, `height`.
 - Use the path relative to the workspace root (the same path you wrote), not an absolute path and not the HTML.
+- When an iteration should be compared with a design already shown in chat,
+  save it as a new file such as `design/login-v2.design.html` and point the new
+  reply at that file. Keep the previous file available for its original card.
+  When the user explicitly wants an in-place edit, reuse the existing path.
 - Keep the fence on its own block; the rest of the reply is normal Markdown.
 - The card renders the same device frame, annotation, comments, design controls and Send to chat as the Design Preview tab. The tab remains available when the user opens the file directly.
 - An invalid fence body renders as a plain code block; a valid path to a missing file renders an error card with Retry. Verify the path before answering.

@@ -1,6 +1,6 @@
 /** Turn comments and control values into a compact instruction for the model. */
 import type { Translate } from './platform.ts'
-import type { ColorScheme, DesignComment, TweakGroup, VariantState } from '../shared/types.ts'
+import type { CapturedControl, ColorScheme, CommentView, DesignComment, TweakGroup, VariantState } from '../shared/types.ts'
 
 export interface FeedbackInput {
   readonly t: Translate
@@ -28,6 +28,17 @@ function controlValue(group: TweakGroup, control: TweakGroup['controls'][number]
   }
 }
 
+export function describeCommentView(t: Translate, view: CommentView): string {
+  const viewport = `${view.width}×${view.height} (${Math.round(view.scale * 100)}%)`
+  const theme = t(`theme.${view.scheme}`)
+  return view.variant ? `${viewport} · ${theme} · ${view.variant}` : `${viewport} · ${theme}`
+}
+
+function formatCapturedControl(control: CapturedControl): string {
+  const value = typeof control.value === 'boolean' ? (control.value ? 'on' : 'off') : control.value
+  return `${control.label}=${value}${control.unit ?? ''}`
+}
+
 /**
  * Build the Markdown inserted into the composer.
  * @param input - current preview state and comments.
@@ -37,20 +48,46 @@ export function buildFeedback(input: FeedbackInput): string {
   const { t, path, viewport, scheme, variant, tweaks, comments, resolution } = input
   const header =
     comments.length === 1 ? t('feedback.headerOne') : t('feedback.headerMany', { count: comments.length })
-  const lines: string[] = [header, '', `${t('feedback.file')}: \`${path}\``, `${t('feedback.viewport')}: ${viewport}, ${t('feedback.theme')}: ${scheme}`]
-  if (variant && variant.count > 1) lines.push(`${t('feedback.variant')}: ${variant.name}`)
+  const lines: string[] = [header, '', `${t('feedback.file')}: \`${path}\``]
+  if (comments.some((comment) => comment.view === undefined)) {
+    lines.push(`${t('feedback.viewport')}: ${viewport}, ${t('feedback.theme')}: ${scheme}`)
+    if (variant && variant.count > 1) lines.push(`${t('feedback.variant')}: ${variant.name}`)
+  }
 
   const visibleGroups = tweaks.filter((group) => group.visible && group.controls.length > 0)
-  if (visibleGroups.length > 0) {
+  if (visibleGroups.length > 0 && comments.some((comment) => comment.interaction === undefined)) {
     const values = visibleGroups.flatMap((group) => group.controls.map((control) => controlValue(group, control)))
-    lines.push(`${t('feedback.controls')}: ${values.join('; ')}`)
+    lines.push(`${t('feedback.controlsAtSend')}: ${values.join('; ')}`)
+  }
+
+  const settingsByComment = comments.map((comment) =>
+    (comment.interaction?.controls ?? []).map(formatCapturedControl).sort(),
+  )
+  const settingsKeys = settingsByComment.map((settings) => settings.length > 0 ? JSON.stringify(settings) : null)
+  const occurrences = new Map<string, number>()
+  for (const key of settingsKeys) {
+    if (key !== null) occurrences.set(key, (occurrences.get(key) ?? 0) + 1)
+  }
+  const sharedSettings = new Map<string, string>()
+  for (const [index, key] of settingsKeys.entries()) {
+    if (key === null || (occurrences.get(key) ?? 0) < 2 || sharedSettings.has(key)) continue
+    const label = t('feedback.controlSet', { number: sharedSettings.size + 1 })
+    sharedSettings.set(key, label)
+    lines.push(`${t('feedback.capturedControls')} (${label}): ${settingsByComment[index]!.join('; ')}`)
   }
 
   lines.push('')
   comments.forEach((comment, index) => {
     const stale = resolution[comment.id] === false
-    const label = comment.snapshot.text.length > 0 ? ` ("${comment.snapshot.text}")` : ''
+    const name = comment.snapshot.accessibleName || comment.snapshot.text
+    const label = name ? ` ("${name}")` : ''
     lines.push(`${index + 1}. \`${comment.selector}\`${label}${stale ? ' ⚠' : ''}`)
+    if (comment.view) lines.push(`   - ${t('feedback.commentView')}: ${describeCommentView(t, comment.view)}`)
+    const settingsKey = settingsKeys[index]
+    if (settingsKey != null) {
+      const settings = sharedSettings.get(settingsKey) ?? settingsByComment[index]!.join('; ')
+      lines.push(`   - ${t('feedback.capturedControls')}: ${settings}`)
+    }
     lines.push(`   - ${t('feedback.comment')}: ${comment.note.trim().length > 0 ? comment.note.trim() : t('feedback.noNote')}`)
     const styles = Object.entries(comment.snapshot.styles)
       .slice(0, 6)

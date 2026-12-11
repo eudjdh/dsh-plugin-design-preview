@@ -37,6 +37,7 @@ const STYLE = `
 
 export interface Carousel {
   state(): VariantState | null
+  select(name: string): boolean
   setLanguage(language: Language): void
   destroy(): void
 }
@@ -135,6 +136,12 @@ export function setupCarousel(post: PostFrame, language: Language, onChange?: ()
 
   return {
     state: () => ({ count: variants.length, index, name: name(index) }),
+    select(target) {
+      const position = variants.findIndex((_, number) => name(number) === target)
+      if (position < 0) return false
+      if (position !== index) go(position)
+      return true
+    },
     setLanguage: applyLabels,
     destroy() {
       host.remove()

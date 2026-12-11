@@ -33,6 +33,10 @@ export interface Rect {
 export interface ElementSnapshot {
   readonly tag: string
   readonly text: string
+  readonly textFingerprint?: string
+  /** Stable selector for a unique HTML id or test id. */
+  readonly anchor?: string
+  readonly accessibleName?: string
   readonly classes: readonly string[]
   /** A curated set of computed styles, for feedback and stale re-anchoring. */
   readonly styles: Readonly<Record<string, string>>
@@ -46,6 +50,35 @@ export interface DesignComment {
   readonly snapshot: ElementSnapshot
   readonly note: string
   readonly createdAt: number
+  readonly view?: CommentView
+  readonly interaction?: CommentInteraction
+}
+
+export interface CapturedControl {
+  readonly groupId: string
+  readonly controlId: string
+  /** Optional for comments written before stable control matching. */
+  readonly bindingKey?: string
+  readonly label: string
+  readonly value: number | string | boolean
+  readonly unit?: string
+}
+
+export type WidgetState = Record<string, unknown> | null
+
+export interface CommentInteraction {
+  readonly controls: readonly CapturedControl[]
+  readonly widgetState: WidgetState
+}
+
+export interface CommentView {
+  readonly device: DeviceId
+  readonly width: number
+  readonly height: number
+  readonly scale: number
+  readonly fit: boolean
+  readonly scheme: ColorScheme
+  readonly variant?: string
 }
 
 export interface CommentStore {

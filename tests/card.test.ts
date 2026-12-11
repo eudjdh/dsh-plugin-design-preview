@@ -23,8 +23,11 @@ const surfaceProps = vi.hoisted(() => ({
 const documentState = vi.hoisted(() => ({
   value: {
     status: 'ready' as const,
+    canPreview: true,
     html: '<!doctype html><html></html>',
     error: null,
+    frameRevision: 0,
+    refresh: vi.fn(),
     reload: vi.fn(),
     absolutePath: '/ws/design/a.design.html',
   },
@@ -64,6 +67,7 @@ beforeEach(() => {
   surfaceProps.current = null
   openResource.mockReset()
   documentState.value.reload.mockReset()
+  documentState.value.refresh.mockReset()
 })
 
 afterEach(() => {
@@ -137,6 +141,7 @@ describe('inline design fence', () => {
     act(() => {
       window.dispatchEvent(new Event('focus'))
     })
-    expect(documentState.value.reload).toHaveBeenCalledTimes(1)
+    expect(documentState.value.refresh).toHaveBeenCalledTimes(1)
+    expect(documentState.value.reload).not.toHaveBeenCalled()
   })
 })

@@ -1,5 +1,5 @@
 /** Read design file bytes and keep them fresh as the resource version moves. */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DesignContext } from '../platform.ts'
 import { workspaceFilesOf } from '../platform.ts'
 import { parseFileAddress } from '../../shared/address.ts'
@@ -14,10 +14,21 @@ export interface DocError {
 export interface DesignDocument {
   readonly status: DocStatus
   readonly html: string | null
+  /** Whether the last successful content may still be displayed. */
+  readonly canPreview: boolean
   readonly error: DocError | null
+  /** Advances only after a successful manual reload. */
+  readonly frameRevision: number
+  readonly refresh: () => void
   readonly reload: () => void
   /** Host absolute path from the successful read; the stable key for comments. */
   readonly absolutePath?: string
+}
+
+interface LoadedDesign {
+  readonly html: string
+  readonly absolutePath: string
+  readonly frameRevision: number
 }
 
 function describeError(error: unknown): DocError {
@@ -48,65 +59,78 @@ function useBytesDocument(
   version: string | undefined,
   enabled: boolean,
 ): DesignDocument {
-  const [status, setStatus] = useState<DocStatus>('idle')
-  const [html, setHtml] = useState<string | null>(null)
-  const [error, setError] = useState<DocError | null>(null)
-  const [absolutePath, setAbsolutePath] = useState<string | undefined>(undefined)
-  const [revision, setRevision] = useState(0)
-  const requestRef = useRef(0)
+  const target = useMemo(() => ({ ctx, sessionId, path }), [ctx, sessionId, path])
+  const [result, setResult] = useState<{
+    target: typeof target
+    status: DocStatus
+    loaded?: LoadedDesign
+    error: DocError | null
+  }>()
+  const [read, setRead] = useState({ check: 0, reload: 0 })
 
   useEffect(() => {
-    if (!enabled) {
-      setStatus('idle')
-      return
+    if (!enabled) return
+    const fail = (error: DocError) => {
+      setResult((previous) => ({
+        target, status: 'error', error,
+        loaded: previous?.target === target ? previous.loaded : undefined,
+      }))
     }
-    const remote = workspaceFilesOf(ctx)
+    const remote = workspaceFilesOf(target.ctx)
     if (remote === undefined) {
-      setError({ code: 'no-remote', message: 'workspace files are unavailable' })
-      setStatus('error')
+      fail({ code: 'no-remote', message: 'workspace files are unavailable' })
       return
     }
-    if (path === undefined || path.length === 0) {
-      setError({ code: 'no-address', message: 'no file path' })
-      setStatus('error')
+    if (!target.path) {
+      fail({ code: 'no-address', message: 'no file path' })
       return
     }
-    const request = ++requestRef.current
     const controller = new AbortController()
-    setStatus('loading')
-    setError(null)
+    setResult((previous) => previous?.target === target
+      ? { ...previous, status: 'loading' }
+      : { target, status: 'loading', error: null })
     remote
-      .readBytes(sessionId, path, {}, controller.signal)
+      .readBytes(target.sessionId, target.path, {}, controller.signal)
       .then((result) => {
-        if (request !== requestRef.current) return
+        if (controller.signal.aborted) return
         if (!result.ok) {
-          setError({ code: result.error.code, message: result.error.message })
-          setStatus('error')
+          fail({ code: result.error.code, message: result.error.message })
           return
         }
         let text: string
         try {
           text = new TextDecoder('utf-8', { fatal: true }).decode(result.value.data)
         } catch {
-          setError({ code: 'not-utf8', message: 'not valid UTF-8' })
-          setStatus('error')
+          fail({ code: 'not-utf8', message: 'not valid UTF-8' })
           return
         }
-        setAbsolutePath(result.value.absolutePath)
-        setHtml(text)
-        setStatus('ready')
+        setResult({
+          target, status: 'ready', error: null,
+          loaded: { html: text, absolutePath: result.value.absolutePath, frameRevision: read.reload },
+        })
       })
       .catch((cause: unknown) => {
-        if (controller.signal.aborted || request !== requestRef.current) return
-        setError(describeError(cause))
-        setStatus('error')
+        if (controller.signal.aborted) return
+        fail(describeError(cause))
       })
     return () => controller.abort()
-  }, [ctx, sessionId, path, version, enabled, revision])
+  }, [target, version, enabled, read])
 
-  const reload = useCallback(() => setRevision((value) => value + 1), [])
+  const refresh = useCallback(() => setRead((value) => ({ ...value, check: value.check + 1 })), [])
+  const reload = useCallback(() => setRead((value) => ({ ...value, reload: value.reload + 1 })), [])
 
-  return { status, html, error, reload, absolutePath }
+  // Ignore the former target immediately, even before the new effect starts.
+  const current = result?.target === target ? result : undefined
+  return {
+    status: enabled ? current?.status ?? 'loading' : 'idle',
+    html: current?.loaded?.html ?? null,
+    canPreview: enabled && current?.loaded !== undefined && current.error === null,
+    error: current?.error ?? null,
+    frameRevision: current?.loaded?.frameRevision ?? 0,
+    absolutePath: current?.loaded?.absolutePath,
+    refresh,
+    reload,
+  }
 }
 
 /**

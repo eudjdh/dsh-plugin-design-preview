@@ -108,7 +108,7 @@ export interface ConversationInput {
     binding: unknown,
     options: { prompt: string; whenDraftExists?: 'replace' | 'append' | 'keep' },
   ): 'applied' | 'preserved' | 'blocked'
-  for(actx: unknown): { setDraft(text: string): void; focus(): void }
+  for(actx: unknown): { focus(): void }
 }
 
 export interface ConversationService {

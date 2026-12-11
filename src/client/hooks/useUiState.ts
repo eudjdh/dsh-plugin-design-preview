@@ -4,20 +4,24 @@ import type { Dispatch, SetStateAction } from 'react'
 import type { DesignContext, ObservableSnapshot } from '../platform.ts'
 import { developerToolsOf } from '../platform.ts'
 import type { ColorScheme, DesignComment } from '../../shared/types.ts'
-import { commentsSnapshot, setCommentsStore, subscribeComments } from '../comments.ts'
+import { commentsSnapshot, hasUnsavedComments, setCommentsStore, subscribeComments } from '../comments.ts'
 
 const EMPTY_COMMENTS: readonly DesignComment[] = []
 
 /** Comments for one persistence key, shared by every occurrence and browser tab. */
-export function useComments(key: string): [readonly DesignComment[], Dispatch<SetStateAction<readonly DesignComment[]>>] {
+export function useComments(key: string): [
+  readonly DesignComment[], Dispatch<SetStateAction<readonly DesignComment[]>>, boolean,
+] {
   const subscribe = useCallback((listener: () => void) => subscribeComments(key, listener), [key])
   const snapshot = useCallback(() => commentsSnapshot(key), [key])
   const comments = useSyncExternalStore(subscribe, snapshot, () => EMPTY_COMMENTS)
+  const pending = useCallback(() => hasUnsavedComments(key), [key])
+  const unsaved = useSyncExternalStore(subscribe, pending, () => false)
   const update = useCallback<Dispatch<SetStateAction<readonly DesignComment[]>>>(
     (action) => setCommentsStore(key, action),
     [key],
   )
-  return [comments, update]
+  return [comments, update, unsaved]
 }
 
 const noopUnsubscribe = (): void => {}

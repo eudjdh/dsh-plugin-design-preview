@@ -5,7 +5,7 @@
  * a newer version while the user annotates, then offers a reload. Presentation
  * itself lives in {@link DesignSurface}, shared with the inline card.
  */
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { commentKeyOf, parseFileAddress, revisionOf } from '../shared/address'
 import { DesignSurface } from './DesignSurface'
@@ -38,8 +38,10 @@ export function makeDesignTab(ctx: DesignContext): (props: DesignTabProps) => Re
     // Include the loaded content in the key so a new file version starts a
     // clean comment list; 'pending' keeps the loading frame from borrowing the
     // previous version's comments.
-    const revision = document.html === null ? 'pending' : revisionOf(document.html)
-    const commentKey = commentKeyOf(info.value?.absolutePath, tab.contentId, revision)
+    const revision = useMemo(() => document.html === null ? 'pending' : revisionOf(document.html), [document.html])
+    const absolutePath = document.absolutePath ?? info.value?.absolutePath
+    const commentKey = commentKeyOf(absolutePath, tab.contentId, revision)
+    const legacyCommentKey = commentKeyOf(absolutePath, tab.contentId)
     const updateAvailable = suspended && version !== appliedVersion.current
 
     const bindRefresh = useCallback(
@@ -62,7 +64,8 @@ export function makeDesignTab(ctx: DesignContext): (props: DesignTabProps) => Re
         onAnnotate={setAnnotate}
         updateAvailable={updateAvailable}
         commentKey={commentKey}
-        feedbackPath={file?.path ?? tab.contentId}
+        legacyCommentKey={legacyCommentKey}
+        feedbackPath={document.absolutePath ?? file?.path ?? tab.contentId}
         seat="tab"
         bindRefresh={bindRefresh}
         onOpenHtmlPreview={openInHtmlPreview}

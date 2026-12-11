@@ -5,8 +5,10 @@
  * writes accepted values back before invoking `onChange`. Rendering the panel
  * is the host's job, so this file posts descriptors and applies commands.
  */
-import type { Language, TweakControl, TweakGroup } from '../../shared/types.ts'
+import { MAX_CAPTURED_CONTROLS } from '../../shared/constants.ts'
+import type { CapturedControl, Language, TweakControl, TweakGroup } from '../../shared/types.ts'
 import { bridgeLabels } from './labels.ts'
+import { stableSelector } from './selector.ts'
 
 export interface TweakOptions {
   readonly container: Element
@@ -219,6 +221,50 @@ class Tweak {
     return true
   }
 
+  capture(): CapturedControl[] {
+    if (!isVisible(this.options.container)) return []
+    const group = this.snapshot()
+    if (!group) return []
+    const container = this.options.container
+    const identity = stableSelector(container) ?? container.getAttribute('aria-label')?.trim() ?? ''
+    const variant = container.closest('[data-variant]')?.getAttribute('data-variant')
+    return group.controls.flatMap((control, index) => {
+      const binding = this.controls[index]!
+      const bindingKey = JSON.stringify([
+        variant, container.localName, identity, binding.kind, binding.property, binding.reference ?? '',
+      ])
+      if (bindingKey.length > 1_200) return []
+      return [{
+        groupId: group.id,
+        controlId: control.id,
+        bindingKey,
+        label: `${group.label} / ${control.label}`.slice(0, 200),
+        value: control.value,
+        ...(control.kind === 'slider' && control.unit ? { unit: control.unit.slice(0, 24) } : {}),
+      }]
+    })
+  }
+
+  restore(controls: readonly CapturedControl[]): void {
+    let changed = false
+    for (const control of controls) {
+      const binding = this.controls.find((candidate) => candidate.id === control.controlId)
+      if (!binding) continue
+      const value = coerce(binding, control.value)
+      if (Object.is(binding.object[binding.property], value)) continue
+      binding.object[binding.property] = value
+      changed = true
+    }
+    if (changed) this.runOnChange()
+  }
+
+  checkpoint(): () => void {
+    const values = this.snapshot()?.controls ?? []
+    return () => this.restore(values.map((control) => ({
+      groupId: this.id, controlId: control.id, label: control.label, value: control.value,
+    })))
+  }
+
   private runOnChange(): void {
     try {
       this.options.onChange?.()
@@ -253,6 +299,45 @@ class TweakRegistry {
     return groups
   }
 
+  capture(): CapturedControl[] {
+    const controls = [...this.instances].flatMap((tweak) => tweak.capture())
+    const keys = countBindings(controls)
+    return controls
+      .filter((control) => keys.get(control.bindingKey) === 1)
+      .filter((control) => typeof control.value === 'number'
+        ? Number.isFinite(control.value)
+        : typeof control.value !== 'string' || control.value.length <= 200)
+      .slice(0, MAX_CAPTURED_CONTROLS)
+  }
+
+  restore(controls: readonly CapturedControl[]): void {
+    const current = [...this.instances].flatMap((tweak) => tweak.capture())
+    const currentKeys = countBindings(current)
+    const savedKeys = countBindings(controls)
+    const matched = new Map<string, CapturedControl[]>()
+    for (const control of current) {
+      const key = control.bindingKey
+      if (currentKeys.get(key) !== 1 || savedKeys.get(key) !== 1) continue
+      const saved = controls.find((candidate) => candidate.bindingKey === key)!
+      const group = matched.get(control.groupId) ?? []
+      group.push({ ...control, value: saved.value })
+      matched.set(control.groupId, group)
+    }
+    for (const tweak of this.instances) {
+      const group = matched.get(tweak.id)
+      if (group) tweak.restore(group)
+    }
+  }
+
+  checkpoint(): () => void {
+    const instances = [...this.instances].map((tweak) => ({ tweak, restore: tweak.checkpoint() }))
+    return () => {
+      for (const { tweak, restore } of instances) {
+        if (this.instances.has(tweak)) restore()
+      }
+    }
+  }
+
   handleSet(groupId: string, controlId: string, value: unknown): void {
     for (const tweak of this.instances) {
       if (tweak.id === groupId && tweak.set(controlId, value)) return
@@ -269,6 +354,14 @@ class TweakRegistry {
   }
 }
 
+function countBindings(controls: readonly CapturedControl[]): Map<string | undefined, number> {
+  const counts = new Map<string | undefined, number>()
+  for (const { bindingKey } of controls) {
+    if (bindingKey !== undefined) counts.set(bindingKey, (counts.get(bindingKey) ?? 0) + 1)
+  }
+  return counts
+}
+
 let registry: TweakRegistry = new TweakRegistry(() => {})
 
 /**
@@ -277,6 +370,8 @@ let registry: TweakRegistry = new TweakRegistry(() => {})
  * @returns the registry used by the message handler.
  */
 export function installTweak(notify: () => void): TweakRegistry {
+  groupSeq = 0
+  controlSeq = 0
   registry = new TweakRegistry(notify)
   const factory = function TweakFactory(options: TweakOptions) {
     return registry.create(options)

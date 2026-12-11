@@ -6,8 +6,9 @@
  * controls before the design's own scripts execute, then connects to the host.
  */
 import { isRelativeAssetUrl } from '../csp'
+import { isWidgetState } from '../../shared/protocol.ts'
 import type { PinTarget } from '../../shared/protocol.ts'
-import type { AnnotateMode, ColorScheme, Language } from '../../shared/types.ts'
+import type { AnnotateMode, ColorScheme, CommentInteraction, Language } from '../../shared/types.ts'
 import { createAnnotation } from './annotate'
 import { setupCarousel } from './carousel'
 import { createChannel } from './messaging'
@@ -61,10 +62,25 @@ const tweaks = installTweak(scheduleTweaks)
 const openai = installOpenAI(channel.post, payload.widgetState ?? null)
 openai.sync(payload.scheme)
 
-const annotate = createAnnotation({ overlay, post: channel.post })
-const pins = createPins(overlay, channel.post)
-
 let carousel: ReturnType<typeof setupCarousel> = null
+const variantOf = () => carousel?.state()?.name
+let returnToPreview: (() => void) | undefined
+const annotate = createAnnotation({
+  overlay,
+  post(message) {
+    if (message.type !== 'pick') {
+      channel.post(message)
+      return
+    }
+    const state = openai.state()
+    channel.post({
+      ...message,
+      variant: variantOf(),
+      interaction: { controls: tweaks.capture(), widgetState: isWidgetState(state) ? state : null },
+    })
+  },
+})
+const pins = createPins(overlay, channel.post, variantOf)
 let commentTargets: readonly PinTarget[] = payload.comments
 
 const onVariantChange = (): void => {
@@ -85,6 +101,55 @@ const startCarousel = (): void => {
   if (carousel) scheduleTweaks()
 }
 
+const locateComment = (id: string, interaction?: CommentInteraction): void => {
+  const target = commentTargets.find((comment) => comment.id === id)
+  if (!target) return
+  if (!returnToPreview && (interaction || target.variant !== undefined)) {
+    const variant = variantOf()
+    const widget = structuredClone(openai.state())
+    const restoreControls = tweaks.checkpoint()
+    returnToPreview = () => {
+      if (variant !== undefined) carousel?.select(variant)
+      openai.restore(widget)
+      restoreControls()
+      pins.refresh()
+    }
+  }
+  if (target.variant !== undefined && !carousel?.select(target.variant)) {
+    channel.post({ v: 1, type: 'resolved', results: [{ id, ok: false }] })
+    return
+  }
+  if (interaction) {
+    // Design listeners handle their widget state. The registered controls then
+    // render the captured values for this variant.
+    openai.restore(interaction.widgetState)
+    tweaks.restore(interaction.controls)
+    pins.refresh()
+  }
+  window.requestAnimationFrame(() => {
+    const element = resolveElement(target.selector, target.snapshot)
+    if (!element || (element.getClientRects().length === 0)) {
+      channel.post({ v: 1, type: 'resolved', results: [{ id, ok: false }] })
+      return
+    }
+    element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' })
+    overlay.flash(rectOf(element))
+  })
+}
+
+const reportRelativeAssets = (): void => {
+  const nodes = document.querySelectorAll<HTMLElement>('script[src],link[href],img[src],source[src],video[src],audio[src]')
+  const samples = new Set<string>()
+  let count = 0
+  for (const node of nodes) {
+    const url = node.getAttribute('src') ?? node.getAttribute('href')
+    if (!url || !isRelativeAssetUrl(url)) continue
+    count += 1
+    if (samples.size < 8) samples.add(url.slice(0, 300))
+  }
+  if (count > 0) channel.post({ v: 1, type: 'relative-assets', count, samples: [...samples] })
+}
+
 const start = (): void => {
   startCarousel()
   reportRelativeAssets()
@@ -96,36 +161,23 @@ if (document.readyState === 'loading') {
   start()
 }
 
-const locateComment = (id: string): void => {
-  const target = commentTargets.find((comment) => comment.id === id)
-  if (!target) return
-  const element = resolveElement(target.selector, target.snapshot)
-  if (!element) return
-  element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' })
-  overlay.flash(rectOf(element))
-}
-
-const reportRelativeAssets = (): void => {
-  const nodes = document.querySelectorAll<HTMLElement>('script[src],link[href],img[src],source[src],video[src],audio[src]')
-  const samples: string[] = []
-  let count = 0
-  for (const node of nodes) {
-    const url = node.getAttribute('src') ?? node.getAttribute('href')
-    if (!url || !isRelativeAssetUrl(url)) continue
-    count += 1
-    if (samples.length < 8) samples.push(url)
-  }
-  if (count > 0) channel.post({ v: 1, type: 'relative-assets', count, samples })
-}
-
-let reportedError = false
+let scriptError: string | null = null
+let initialized = false
 const reportError = (message: string): void => {
-  if (reportedError) return
-  reportedError = true
-  channel.post({ v: 1, type: 'error', message: message.slice(0, 2_000) })
+  if (scriptError !== null) return
+  scriptError = message.slice(0, 2_000)
+  if (initialized) channel.post({ v: 1, type: 'error', message: scriptError })
 }
 
-window.addEventListener('error', (event) => reportError(event.message || 'Script error'))
+window.addEventListener('error', (event) => {
+  if (event.target instanceof HTMLScriptElement && event.target.src) {
+    if (!isRelativeAssetUrl(event.target.getAttribute('src') ?? '')) {
+      reportError(`Could not load script: ${event.target.src}`)
+    }
+  } else if (event instanceof ErrorEvent) {
+    reportError(event.message || 'Script error')
+  }
+}, true)
 window.addEventListener('dsh-design-tweak-error', (event) => {
   const detail = (event as CustomEvent<unknown>).detail
   reportError(`Tweak onChange failed: ${detail instanceof Error ? detail.message : String(detail)}`)
@@ -142,6 +194,8 @@ window.addEventListener('load', () => {
 channel.connect({
   capabilities: () => ({ tweaks: tweaks.groups().length > 0, carousel: carousel !== null }),
   init(message) {
+    initialized = true
+    if (scriptError !== null) channel.post({ v: 1, type: 'error', message: scriptError })
     applyScheme(message.scheme)
     openai.sync(message.scheme)
     applyLanguage(message.language)
@@ -169,7 +223,11 @@ channel.connect({
         pins.set(message.comments)
         break
       case 'scroll-to':
-        locateComment(message.id)
+        locateComment(message.id, message.interaction)
+        break
+      case 'return-to-preview':
+        returnToPreview?.()
+        returnToPreview = undefined
         break
       case 'flash': {
         const element = resolveElement(message.selector)

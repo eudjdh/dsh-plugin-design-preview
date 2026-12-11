@@ -42,6 +42,20 @@ describe('frame messages', () => {
     expect(isFrameMessage({ v: 1, type: 'relative-assets', count: 1, samples: ['a.css'] })).toBe(true)
     expect(isFrameMessage({ v: 1, type: 'relative-assets', count: 1, samples: new Array(20).fill('a') })).toBe(false)
   })
+
+  it('validates captured controls and widget state in both directions', () => {
+    const interaction = {
+      controls: [{ groupId: 't1', controlId: 't1-1', label: 'Orders / Status', value: 'refunded' }],
+      widgetState: { tab: 'orders' },
+    }
+    const pick = { v: 1, type: 'pick', selector: '.cta', snapshot, rect }
+    expect(isFrameMessage({ ...pick, interaction })).toBe(true)
+    expect(isHostMessage({ v: 1, type: 'scroll-to', id: 'comment', interaction })).toBe(true)
+    expect(isFrameMessage({ ...pick, interaction: { ...interaction, widgetState: { oversized: 'x'.repeat(20_000) } } })).toBe(false)
+    const circular: { self?: unknown } = {}
+    circular.self = circular
+    expect(isFrameMessage({ v: 1, type: 'widget-state', state: circular })).toBe(false)
+  })
 })
 
 describe('host messages', () => {

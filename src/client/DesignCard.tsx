@@ -88,10 +88,10 @@ export function makeDesignFence(ctx: DesignContext): (props: DesignFenceProps) =
 
     useEffect(() => {
       if (annotate || parsed === null || props.streaming === true) return undefined
-      const onFocus = () => document.reload()
+      const onFocus = () => document.refresh()
       window.addEventListener('focus', onFocus)
       return () => window.removeEventListener('focus', onFocus)
-    }, [annotate, document.reload, parsed, props.streaming])
+    }, [annotate, document.refresh, parsed, props.streaming])
 
     if (props.streaming === true || parsed === null) return props.children ?? null
 
@@ -136,6 +136,7 @@ export function makeDesignFence(ctx: DesignContext): (props: DesignFenceProps) =
           onAnnotate={setAnnotate}
           updateAvailable={false}
           commentKey={commentKey}
+          legacyCommentKey={commentKeyOf(absolutePath, `fence:${path}`)}
           feedbackPath={absolutePath ?? parsed.path}
           seat="card"
           onOpenHtmlPreview={openInHtmlPreview}

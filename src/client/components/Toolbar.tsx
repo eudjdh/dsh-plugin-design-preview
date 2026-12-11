@@ -27,11 +27,13 @@ export interface ToolbarProps {
   readonly t: Translate
   readonly device: DeviceId
   readonly onDevice: (id: DeviceId) => void
+  readonly fixed: boolean
   readonly fit: boolean
   readonly zoom: number
   readonly onFit: () => void
   readonly onZoom: (next: number) => void
   readonly annotate: boolean
+  readonly canAnnotate: boolean
   readonly onAnnotate: () => void
   readonly commentCount: number
   readonly commentsOpen: boolean
@@ -52,7 +54,7 @@ export interface ToolbarProps {
  */
 export function Toolbar(props: ToolbarProps): ReactElement {
   const { t } = props
-  const fixed = props.device !== 'fill'
+  const fixed = props.fixed
   return (
     <div className="dp-toolbar" role="toolbar" aria-label={t('tab.title')}>
       <div className="dp-seg" role="group" aria-label={t('device.label')}>
@@ -113,13 +115,15 @@ export function Toolbar(props: ToolbarProps): ReactElement {
 
       <button
         type="button"
-        className="dp-icon-btn"
+        className={props.annotate ? 'dp-annotate-active' : 'dp-icon-btn'}
         title={props.annotate ? t('annotate.off') : t('annotate.on')}
         aria-label={props.annotate ? t('annotate.off') : t('annotate.on')}
         aria-pressed={props.annotate}
+        disabled={!props.canAnnotate && !props.annotate}
         onClick={props.onAnnotate}
       >
         <Icon name="annotate" />
+        {props.annotate ? <span>{t('annotate.off')}</span> : null}
       </button>
 
       <button

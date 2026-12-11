@@ -56,8 +56,9 @@ Ask the agent to show that file, or ask for a new design in the same style.
    format).
 2. Review the card in the reply:
    - **Device** — fill, 390×844, 768×1024, 1280×800; zoom and fit-to-width.
-   - **Annotate** — click an element to pin a comment. Esc leaves the mode.
-   - **Comments** — edit, locate and delete comments; they persist per file version. Editing a design starts a fresh review (the previous version's comments stay archived locally).
+   - **Annotate** — click an element to pin a comment. Select **Return to interaction** or press Esc to use the design's controls again.
+   - **Comments** — new comments capture the viewport, theme, variant and design control values for locating later. If an element cannot be uniquely located, **Pick a new element** keeps the existing note. Each file version has its own comments. The **Archived comments** section lets you import comments saved before version tracking.
+   - **Copy Markdown** — export feedback from the comments panel. If browser storage fails, the preview reports that the edits are held in this tab and offers to retry or copy them.
    - **Design controls** — the Tweak panel. The Aurora example declares 21
      controls in three groups:
      - **页面外观** — accent, radius, density, font scale, card style, sidebar,
@@ -162,12 +163,13 @@ npm test
 npm run e2e          # headless end-to-end against a throwaway profile
 ```
 
-The e2e copies `designs/aurora-dashboard.design.html` into its throwaway
-workspace and generates a small carousel fixture; both temporary files are
-removed afterwards. `fixtures/plain.html`, `fixtures/bad.design.html`,
-`fixtures/full.design.html` and `fixtures/relative.design.html` are test inputs:
-the e2e covers the tab-menu entry, the invalid-UTF-8 error, the full-document
-path and the relative-asset banner with its built-in-preview fallback.
+The e2e creates an isolated DSH profile and workspace, then copies in the Aurora
+example and boundary fixtures. Pass `--home <directory>` to choose the parent
+directory or `--keep` to retain the temporary directory. The script imports a
+fixed assistant reply to verify inline-card interactions and shared sidebar
+comments without calling a model. The tests also cover comment versions, the
+tab-menu entry, invalid UTF-8, full documents and the built-in-preview fallback
+for relative assets.
 
 `lib/` is committed on purpose: a Git dependency is installed with pnpm, which
 blocks dependency build scripts, so the repository must ship its build output.

@@ -26,3 +26,7 @@ export const HELLO_RETRY_MS = 250
 
 /** Stop retrying the handshake after this many attempts. */
 export const HELLO_MAX_ATTEMPTS = 40
+
+export const BRIDGE_TIMEOUT_MS = HELLO_RETRY_MS * HELLO_MAX_ATTEMPTS
+export const MAX_CAPTURED_CONTROLS = 96
+export const MAX_WIDGET_STATE_LENGTH = 16 * 1024

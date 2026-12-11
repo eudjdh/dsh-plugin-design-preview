@@ -6,16 +6,17 @@
  * file loader (a resource address for the tab, a fence path for the card) and
  * passes the resulting document, the annotation state and the refresh binding.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { DESIGN_CSP } from './csp'
 import { buildFrameDocument } from './frame-doc'
+import { mergeArchivedComments, retrySavingComments } from './comments'
 import { buildFeedback } from './feedback'
 import { BRIDGE_CODE } from 'virtual:bridge'
-import { MAX_COMMENTS, WIDGET_STORAGE_PREFIX } from '../shared/constants'
+import { BRIDGE_TIMEOUT_MS, MAX_COMMENTS, WIDGET_STORAGE_PREFIX } from '../shared/constants'
 import { PROTOCOL_VERSION } from '../shared/protocol'
 import type { PinTarget } from '../shared/protocol'
-import type { AnnotateMode, DesignComment, DeviceId, Language, VariantState } from '../shared/types'
+import type { AnnotateMode, CommentView, DesignComment, DeviceId, Language, VariantState, WidgetState } from '../shared/types'
 import { DEVICE_PRESETS } from '../shared/types'
 import { useBridge } from './hooks/useBridge'
 import type { BridgePick } from './hooks/useBridge'
@@ -23,7 +24,7 @@ import type { DesignDocument } from './hooks/useDesignDocument'
 import { useComments, useColorScheme } from './hooks/useUiState'
 import { setLanguage, useLanguage, useTranslate } from './i18n'
 import type { DesignContext } from './platform'
-import { prefillMessage } from './prefill'
+import { copyFeedback, prefillMessage } from './prefill'
 import type { PrefillResult } from './prefill'
 import { CommentSheet } from './components/CommentSheet'
 import { Icon } from './components/Icon'
@@ -59,6 +60,8 @@ export interface DesignSurfaceProps {
   readonly updateAvailable: boolean
   /** Comment persistence key (absolute path when known). */
   readonly commentKey: string
+  /** Key used by versions that stored one comment list per file. */
+  readonly legacyCommentKey: string
   /** File path written into the feedback message. */
   readonly feedbackPath: string
   /** Which surface is hosting the preview. */
@@ -92,12 +95,6 @@ function newCommentId(): string {
   return `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`
 }
 
-function viewportLabel(device: DeviceId, width: number, height: number, scale: number): string {
-  const preset = DEVICE_PRESETS.find((candidate) => candidate.id === device)
-  const label = preset && preset.width > 0 ? `${preset.width}×${preset.height}` : `${width}×${height}`
-  return `${label} (${Math.round(scale * 100)}%)`
-}
-
 /**
  * Render the preview surface.
  * @param props - document, annotation state, persistence key and optional host hooks.
@@ -107,20 +104,34 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
   const { ctx, sessionId, document, enabled, commentKey } = props
   const t = useTranslate()
   const language = useLanguage()
-  const scheme = useColorScheme()
+  const hostScheme = useColorScheme()
 
   const [device, setDevice] = useState<DeviceId>('fill')
   const [fit, setFit] = useState(true)
   const [zoom, setZoom] = useState(1)
+  const [reviewView, setReviewView] = useState<CommentView | null>(null)
+  const [reviewing, setReviewing] = useState(false)
+  const scheme = reviewView?.scheme ?? hostScheme
+  const [locateRequest, setLocateRequest] = useState<{ id: string } | null>(null)
+  const [reselect, setReselect] = useState<{ id: string; key: string } | null>(null)
   const [panel, setPanel] = useState<Panel>(null)
   const [activeComment, setActiveComment] = useState<string | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
   const [sending, setSending] = useState(false)
+  const [manualExport, setManualExport] = useState<string | null>(null)
+  const [timedOutFrame, setTimedOutFrame] = useState<string | null>(null)
   const [stage, setStage] = useState({ w: 0, h: 0 })
   const stageRef = useRef<HTMLDivElement>(null)
   const iframeRef = useRef<HTMLIFrameElement>(null)
 
-  const [comments, setComments] = useComments(commentKey)
+  const [comments, setComments, unsaved] = useComments(commentKey)
+  const [archivedComments] = useComments(props.legacyCommentKey)
+  const closeComments = () => {
+    setPanel(null)
+    setManualExport(null)
+    setReselect(null)
+    props.onAnnotate(false)
+  }
 
   useEffect(() => {
     if (!toast) return
@@ -139,19 +150,47 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     return () => observer.disconnect()
   }, [])
 
-  const preset = DEVICE_PRESETS.find((candidate) => candidate.id === device) ?? DEVICE_PRESETS[0]!
-  const fixed = device !== 'fill'
+  const displayedDevice = reviewView?.device ?? device
+  const displayedFit = reviewView?.fit ?? fit
+  const displayedZoom = reviewView?.scale ?? zoom
+  const preset = reviewView ?? DEVICE_PRESETS.find((candidate) => candidate.id === device) ?? DEVICE_PRESETS[0]!
+  const fixed = preset.width > 0 && preset.height > 0
   const fitScale = fixed ? Math.max(0.25, Math.min(1, (stage.w - 48) / preset.width)) : 1
-  const scale = fixed ? (fit ? fitScale : zoom) : 1
+  const scale = fixed ? (displayedFit ? fitScale : displayedZoom) : 1
+  const captureView = (variant?: string): CommentView => ({
+    device: displayedDevice,
+    width: iframeRef.current?.clientWidth ?? (fixed ? preset.width : Math.round(stage.w)),
+    height: iframeRef.current?.clientHeight ?? (fixed ? preset.height : Math.round(stage.h)),
+    scale,
+    fit: displayedFit,
+    scheme,
+    ...(variant === undefined ? {} : { variant }),
+  })
 
-  const [frameUrl, setFrameUrl] = useState<string | null>(null)
-  const live = useRef({ scheme, language, annotate: props.annotate, comments, key: commentKey })
-  live.current = { scheme, language, annotate: props.annotate, comments, key: commentKey }
-  const urls = useRef(new Set<string>())
+  const pinSignature = JSON.stringify(comments.map((comment) =>
+    [comment.id, comment.selector, comment.view?.variant, comment.snapshot],
+  ))
+  const pinTargets = useMemo<PinTarget[]>(
+    () => comments.map((comment) => ({
+      id: comment.id,
+      selector: comment.selector,
+      snapshot: comment.snapshot,
+      variant: comment.view?.variant,
+    })),
+    [pinSignature],
+  )
+
+  const frameSource = useMemo(() => document.canPreview && document.html !== null
+    ? { html: document.html, commentKey, sessionId, revision: document.frameRevision }
+    : null, [document.canPreview, document.html, commentKey, sessionId, document.frameRevision])
+  const [frame, setFrame] = useState<{ source: NonNullable<typeof frameSource>; url: string } | null>(null)
+  const frameUrl = frame?.source === frameSource ? frame.url : null
+  const live = useRef({ scheme, language, annotate: props.annotate, pinTargets, key: commentKey })
+  live.current = { scheme, language, annotate: props.annotate, pinTargets, key: commentKey }
 
   useEffect(() => {
-    if (!enabled || !document.html) {
-      setFrameUrl(null)
+    if (!frameSource) {
+      setFrame(null)
       return
     }
     const current = live.current
@@ -160,65 +199,46 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
       scheme: current.scheme,
       language: current.language,
       mode: current.annotate ? 'annotate' : 'browse',
-      comments: current.comments.map((comment) => ({
-        id: comment.id,
-        selector: comment.selector,
-        snapshot: comment.snapshot,
-      })),
+      comments: current.pinTargets,
       widgetState: readWidgetState(current.key),
     }
     const html = buildFrameDocument({
-      html: document.html,
+      html: frameSource.html,
       bridgeCode: BRIDGE_CODE,
       payload,
       scheme: current.scheme,
       csp: DESIGN_CSP,
     })
     const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
-    urls.current.add(url)
-    setFrameUrl((previous) => {
-      if (previous) {
-        window.setTimeout(() => {
-          URL.revokeObjectURL(previous)
-          urls.current.delete(previous)
-        }, 5_000)
-      }
-      return url
-    })
-  }, [document.html, enabled])
-
-  useEffect(
-    () => () => {
-      for (const url of urls.current) URL.revokeObjectURL(url)
-      urls.current.clear()
-    },
-    [],
-  )
-
-  const pinSignature = comments.map((comment) => `${comment.id}:${comment.selector}`).join('\u0000')
-  const pinTargets = useMemo<PinTarget[]>(
-    () => comments.map((comment) => ({ id: comment.id, selector: comment.selector, snapshot: comment.snapshot })),
-    [pinSignature],
-  )
+    setFrame({ source: frameSource, url })
+    return () => URL.revokeObjectURL(url)
+  }, [frameSource])
 
   const mode: AnnotateMode = props.annotate ? 'annotate' : 'browse'
 
-  const handlePick = useCallback(
-    (pick: BridgePick) => {
-      const comment: DesignComment = {
-        id: newCommentId(),
-        kind: 'element',
-        selector: pick.selector,
-        snapshot: pick.snapshot,
-        note: '',
-        createdAt: Date.now(),
-      }
+  const handlePick = (pick: BridgePick) => {
+    if (!frameUrl || !props.annotate) return
+    const target = reselect?.key === commentKey ? comments.find((comment) => comment.id === reselect.id) : undefined
+    const comment: DesignComment = {
+      id: target?.id ?? newCommentId(),
+      kind: 'element',
+      selector: pick.selector,
+      snapshot: pick.snapshot,
+      note: target?.note ?? '',
+      createdAt: target?.createdAt ?? Date.now(),
+      view: captureView(pick.variant),
+      ...(pick.interaction ? { interaction: pick.interaction } : {}),
+    }
+    if (target) {
+      setComments((previous) => previous.map((item) => item.id === target.id ? { ...comment, note: item.note } : item))
+      setReselect(null)
+      props.onAnnotate(false)
+    } else {
       setComments((previous) => [...previous, comment].slice(-MAX_COMMENTS))
-      setActiveComment(comment.id)
-      setPanel('comments')
-    },
-    [setComments],
-  )
+    }
+    setActiveComment(comment.id)
+    setPanel('comments')
+  }
 
   const deliver = useCallback(
     async (text: string) => {
@@ -227,6 +247,7 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
         text: result === 'applied' ? t('send.sent') : result === 'copied' ? t('send.copied') : t('send.failed'),
         tone: result === 'failed' ? 'error' : 'info',
       })
+      return result
     },
     [ctx, sessionId, t],
   )
@@ -236,7 +257,10 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     { scheme, language, mode, comments: pinTargets },
     {
       onPick: handlePick,
-      onEscape: () => props.onAnnotate(false),
+      onEscape: () => {
+        setReselect(null)
+        props.onAnnotate(false)
+      },
       onFollowUp: (prompt) => {
         void deliver(prompt)
       },
@@ -250,29 +274,65 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
           // Ignore malformed hrefs from the sandbox.
         }
       },
-      onWidgetState: (state) => {
+      onWidgetState: (state: WidgetState) => {
         writeWidgetState(commentKey, state)
       },
     },
   )
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     bridge.reset()
-    // The frame document was replaced; its new bridge will say hello again.
+    setReviewView(null)
+    setReviewing(false)
+    setLocateRequest(null)
   }, [frameUrl, bridge.reset])
+
+  const frameConnected = frameUrl !== null && bridge.state.connected
+
+  useEffect(() => {
+    if (!frameUrl || bridge.state.connected) return
+    const timer = window.setTimeout(() => setTimedOutFrame(frameUrl), BRIDGE_TIMEOUT_MS)
+    return () => window.clearTimeout(timer)
+  }, [frameUrl, bridge.state.connected])
 
   useEffect(() => {
     if (!props.bindRefresh) return undefined
     return props.bindRefresh(document.reload)
   }, [props.bindRefresh, document.reload])
 
-  const locate = useCallback(
-    (id: string) => {
-      setPanel('comments')
-      bridge.send({ v: PROTOCOL_VERSION, type: 'scroll-to', id })
-    },
-    [bridge],
-  )
+  const locate = (id: string) => {
+    const target = comments.find((comment) => comment.id === id)
+    if (!target) return
+    setReviewView(target.view ?? null)
+    setPanel('comments')
+    setLocateRequest({ id })
+  }
+
+  useEffect(() => {
+    if (!locateRequest || !frameConnected) return
+    const target = comments.find((comment) => comment.id === locateRequest.id)
+    if (target) {
+      bridge.send({ v: PROTOCOL_VERSION, type: 'scroll-to', id: target.id, interaction: target.interaction })
+      if (target.interaction || target.view) setReviewing(true)
+    }
+    setLocateRequest(null)
+  }, [locateRequest, frameConnected, bridge.send, comments])
+
+  const returnToPreview = () => {
+    bridge.send({ v: PROTOCOL_VERSION, type: 'return-to-preview' })
+    setLocateRequest(null)
+    setReviewView(null)
+    setReviewing(false)
+  }
+
+  const selectAgain = (id: string) => {
+    const target = comments.find((comment) => comment.id === id)
+    if (!target) return
+    locate(id)
+    setReselect({ id, key: commentKey })
+    setPanel(null)
+    props.onAnnotate(true)
+  }
 
   const updateNote = useCallback(
     (id: string, note: string) => {
@@ -289,50 +349,42 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     [setComments],
   )
 
-  const send = useCallback(async () => {
+  const feedback = (): string => {
+    const view = captureView(bridge.state.variant?.name)
+    return buildFeedback({
+      t,
+      path: props.feedbackPath,
+      viewport: `${view.width}×${view.height} (${Math.round(view.scale * 100)}%)`,
+      scheme,
+      variant: bridge.state.variant,
+      tweaks: bridge.state.tweaks,
+      comments,
+      resolution: bridge.state.resolution,
+    })
+  }
+
+  const exportComments = async () => {
+    const text = feedback()
+    if (await copyFeedback(text) === 'copied') {
+      setManualExport(null)
+      setToast({ text: t('send.copied'), tone: 'info' })
+    } else {
+      setManualExport(text)
+    }
+  }
+
+  const send = async () => {
     if (comments.length === 0) {
       setToast({ text: t('send.nothing'), tone: 'error' })
       return
     }
     setSending(true)
     try {
-      const text = buildFeedback({
-        t,
-        path: props.feedbackPath,
-        viewport: viewportLabel(
-          device,
-          iframeRef.current?.clientWidth ?? (fixed ? preset.width : Math.round(stage.w)),
-          iframeRef.current?.clientHeight ?? (fixed ? preset.height : Math.round(stage.h)),
-          scale,
-        ),
-        scheme,
-        variant: bridge.state.variant,
-        tweaks: bridge.state.tweaks,
-        comments,
-        resolution: bridge.state.resolution,
-      })
-      await deliver(text)
-      // Sending ends the review pass: leave annotation mode so the next click
-      // on the design interacts with it instead of opening another pin.
-      props.onAnnotate(false)
+      if ((await deliver(feedback())) !== 'failed') closeComments()
     } finally {
       setSending(false)
     }
-  }, [
-    bridge.state.resolution,
-    bridge.state.tweaks,
-    bridge.state.variant,
-    comments,
-    deliver,
-    device,
-    preset.height,
-    preset.width,
-    props.feedbackPath,
-    props.onAnnotate,
-    scale,
-    scheme,
-    t,
-  ])
+  }
 
   const variant: VariantState | null = bridge.state.variant
   const visibleTweaks = bridge.state.tweaks.filter((group) => group.visible).length
@@ -346,7 +398,7 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
         </div>
       )
     }
-    if (document.status === 'error') {
+    if (document.error) {
       const code = document.error?.code
       const message =
         code === 'not-utf8'
@@ -357,7 +409,7 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
               ? t('empty.gone')
               : t('empty.readFailed')
       return (
-        <div className="dp-empty">
+        <div className="dp-empty dp-read-error">
           <Icon name="warning" size={20} />
           <p>{message}</p>
           {code ? <code className="dp-empty-code">{code}</code> : null}
@@ -389,36 +441,91 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     <div className="dp-root" data-dpr-root data-dp-seat={props.seat}>
       <Toolbar
         t={t}
-        device={device}
-        onDevice={setDevice}
-        fit={fit}
-        zoom={zoom}
-        onFit={() => setFit(true)}
+        device={displayedDevice}
+        onDevice={(next) => {
+          returnToPreview()
+          setDevice(next)
+        }}
+        fixed={fixed}
+        fit={displayedFit}
+        zoom={displayedZoom}
+        onFit={() => {
+          if (reviewView) setReviewView({ ...reviewView, fit: true })
+          else setFit(true)
+        }}
         onZoom={(next) => {
-          setFit(false)
-          setZoom(next)
+          if (reviewView) setReviewView({ ...reviewView, fit: false, scale: next })
+          else {
+            setFit(false)
+            setZoom(next)
+          }
         }}
         annotate={props.annotate}
-        onAnnotate={() => props.onAnnotate(!props.annotate)}
+        onAnnotate={() => {
+          setReselect(null)
+          props.onAnnotate(!props.annotate)
+        }}
+        canAnnotate={frameConnected}
         commentCount={comments.length}
         commentsOpen={panel === 'comments'}
-        onToggleComments={() => setPanel((current) => (current === 'comments' ? null : 'comments'))}
-        tweakCount={visibleTweaks}
+        onToggleComments={() => (panel === 'comments' ? closeComments() : setPanel('comments'))}
+        tweakCount={frameConnected ? visibleTweaks : 0}
         tweaksOpen={panel === 'tweaks'}
         onToggleTweaks={() => setPanel((current) => (current === 'tweaks' ? null : 'tweaks'))}
-        variant={variant}
+        variant={frameConnected ? variant : null}
         language={language}
         onLanguage={(next: Language) => setLanguage(next)}
         onReload={document.reload}
       />
 
+      {reviewing ? (
+        <div className="dp-banner">
+          <span>{t('comments.savedView')}</span>
+          <button type="button" className="dp-link-btn" onClick={returnToPreview}>
+            {t('comments.followPreview')}
+          </button>
+        </div>
+      ) : null}
+
       {bridge.state.relativeAssets && bridge.state.relativeAssets.count > 0 ? (
         <div className="dp-banner" role="status">
           <span>{t('status.relativeAssets', { count: bridge.state.relativeAssets.count })}</span>
+          {bridge.state.relativeAssets.samples.length > 0 ? (
+            <details className="dp-relative-assets">
+              <summary>{t('status.assetDetails')}</summary>
+              <ul>
+                {bridge.state.relativeAssets.samples.map((path) => <li key={path}><code>{path}</code></li>)}
+              </ul>
+            </details>
+          ) : null}
           {props.onOpenHtmlPreview ? (
             <button type="button" className="dp-link-btn" onClick={props.onOpenHtmlPreview}>
               {t('status.openInHtmlPreview')}
             </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {frameUrl && frameUrl === timedOutFrame && !bridge.state.connected ? (
+        <div className="dp-banner is-error" role="status">
+          <span>{t('status.bridgeTimeout')}</span>
+          <button type="button" className="dp-link-btn" onClick={document.reload}>
+            {t('empty.retry')}
+          </button>
+        </div>
+      ) : null}
+
+      {unsaved ? (
+        <div className="dp-banner is-error" role="status">
+          <span>{t('comments.unsaved')}</span>
+          <button type="button" className="dp-link-btn" onClick={() => retrySavingComments(commentKey)}>
+            {t('comments.retrySave')}
+          </button>
+          {comments.length > 0 ? (
+            <button type="button" className="dp-link-btn" onClick={() => {
+              setPanel('comments')
+              void exportComments()
+            }}>{t('comments.copyMarkdown')}</button>
           ) : null}
         </div>
       ) : null}
@@ -451,6 +558,7 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
             }
           >
             <iframe
+              key={frameUrl}
               ref={iframeRef}
               className="dp-frame"
               title={props.title}
@@ -469,26 +577,36 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
             />
           </div>
         ) : null}
-        {props.annotate ? <div className="dp-annotate-hint">{t('annotate.hint')}</div> : null}
+        {frameConnected && props.annotate ? (
+          <div className="dp-annotate-hint">
+            {t(reselect?.key === commentKey ? 'comments.reselectHint' : 'annotate.hint')}
+          </div>
+        ) : null}
       </div>
 
       {panel === 'comments' ? (
         <CommentSheet
           t={t}
           comments={comments}
+          archivedComments={enabled && document.status === 'ready' ? archivedComments : []}
           resolution={bridge.state.resolution}
           activeId={activeComment}
           canSend={comments.length > 0}
           sending={sending}
+          canLocate={frameConnected}
+          manualExport={manualExport}
           onSend={() => void send()}
+          onCopy={() => void exportComments()}
           onNote={updateNote}
           onDelete={removeComment}
           onLocate={locate}
-          onClose={() => setPanel(null)}
+          onReselect={selectAgain}
+          onImportArchive={() => setComments((current) => mergeArchivedComments(current, archivedComments))}
+          onClose={closeComments}
         />
       ) : null}
 
-      {panel === 'tweaks' ? (
+      {panel === 'tweaks' && frameConnected ? (
         <TweakPopover
           t={t}
           groups={bridge.state.tweaks}

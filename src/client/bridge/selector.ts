@@ -6,6 +6,9 @@
  * structural path) and validated for uniqueness before it is accepted.
  */
 import type { ElementSnapshot } from '../../shared/types.ts'
+import { revisionOf } from '../../shared/address.ts'
+
+const TEXT_PREVIEW_LENGTH = 80
 
 const STYLE_KEYS = [
   'display',
@@ -57,6 +60,32 @@ function testIdSelector(element: Element): string | undefined {
     if (value) return `[${attribute}="${value.replace(/["\\]/g, '\\$&')}"]`
   }
   return undefined
+}
+
+export function stableSelector(element: Element): string | undefined {
+  const id = element.getAttribute('id')
+  const idSelector = id ? `[id="${id.replace(/["\\]/g, '\\$&')}"]` : undefined
+  if (idSelector && idSelector.length <= 240 && unique(idSelector)) return idSelector
+  const testId = testIdSelector(element)
+  if (testId && testId.length <= 240 && unique(testId)) return testId
+  return undefined
+}
+
+function fingerprint(text: string): string {
+  return `${text.length}:${revisionOf(text)}`
+}
+
+function cleanText(value: string | null | undefined): string {
+  return (value ?? '').replace(/\s+/g, ' ').trim()
+}
+
+function accessibleNameOf(element: Element): string {
+  const labelledBy = element.getAttribute('aria-labelledby')?.trim().split(/\s+/) ?? []
+  const references = cleanText(labelledBy.map((id) => element.ownerDocument.getElementById(id)?.textContent ?? '').join(' '))
+  const label = 'labels' in element ? Array.from(element.labels as NodeListOf<HTMLLabelElement> ?? [])
+    .map((item) => cleanText(item.textContent)).join(' ') : ''
+  return references || cleanText(element.getAttribute('aria-label')) || label ||
+    cleanText(element.getAttribute('alt')) || cleanText(element.getAttribute('title'))
 }
 
 function segment(element: Element): string {
@@ -116,31 +145,70 @@ export function snapshotFor(element: Element): ElementSnapshot {
     const value = computed.getPropertyValue(key).trim()
     if (value.length > 0) styles[key] = value.length > 120 ? `${value.slice(0, 117)}…` : value
   }
-  const text = (element.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
+  const text = cleanText(element.textContent)
+  const anchor = stableSelector(element)
+  const accessibleName = accessibleNameOf(element)
   return {
     tag: element.tagName.toLowerCase(),
-    text,
+    text: text.slice(0, TEXT_PREVIEW_LENGTH),
+    ...(text.length > TEXT_PREVIEW_LENGTH ? { textFingerprint: fingerprint(text) } : {}),
+    ...(anchor ? { anchor } : {}),
+    ...(accessibleName.length > 0 && accessibleName.length <= 200 ? { accessibleName } : {}),
     classes: Array.from(element.classList).slice(0, 12),
     styles,
   }
 }
 
 /**
- * Resolve one stored selector, falling back to a text match of the same tag.
+ * Resolve a stable anchor or a unique identity match in the current view.
  * @param selector - stored selector.
  * @param snapshot - facts captured at pick time.
  * @returns the element, or undefined when the design no longer matches.
  */
 export function resolveElement(selector: string, snapshot?: ElementSnapshot): Element | undefined {
-  try {
-    const found = document.querySelector(selector)
-    if (found) return found
-  } catch {
-    // fall through to the snapshot heuristic
+  const findUnique = (value: string): Element | undefined => {
+    try {
+      const matches = document.querySelectorAll(value)
+      return matches.length === 1 ? matches[0] : undefined
+    } catch {
+      return undefined
+    }
   }
-  if (!snapshot) return undefined
+  const direct = findUnique(selector)
+  if (!snapshot) return direct
+  const sameTag = (element: Element | undefined): element is Element =>
+    element?.tagName.toLowerCase() === snapshot.tag
+  const anchored = snapshot.anchor ? findUnique(snapshot.anchor) : undefined
+  if (sameTag(anchored)) return anchored
+  if (sameTag(direct) && !snapshot.anchor) {
+    const legacyAnchor = stableSelector(direct)
+    const id = direct.getAttribute('id')
+    if (legacyAnchor && (selector === legacyAnchor || (id && selector === `#${escapeIdent(id)}`))) return direct
+  }
+
   const candidates = Array.from(document.getElementsByTagName(snapshot.tag))
-  return candidates.find((candidate) => (candidate.textContent ?? '').replace(/\s+/g, ' ').trim().startsWith(snapshot.text))
+    .filter((candidate) => !candidate.closest('[data-variant][hidden]'))
+  if (snapshot.accessibleName || snapshot.text) {
+    const legacySummary = !snapshot.textFingerprint && snapshot.text.length === TEXT_PREVIEW_LENGTH
+    const matches = candidates.filter((candidate) => {
+      if (snapshot.accessibleName) return accessibleNameOf(candidate) === snapshot.accessibleName
+      const text = cleanText(candidate.textContent)
+      if (snapshot.textFingerprint) {
+        return text.startsWith(snapshot.text) && fingerprint(text) === snapshot.textFingerprint
+      }
+      return legacySummary ? text.startsWith(snapshot.text) : text === snapshot.text
+    })
+    if (legacySummary && !snapshot.accessibleName) return matches.length === 1 && matches[0] === direct ? direct : undefined
+    if (matches.length === 1) return matches[0]
+    if (snapshot.classes.length > 0) {
+      const byClass = matches.filter((candidate) => snapshot.classes.every((name) => candidate.classList.contains(name)))
+      if (byClass.length === 1) return byClass[0]
+    }
+    return undefined
+  }
+  if (!sameTag(direct) || snapshot.classes.length === 0) return undefined
+  const byClass = candidates.filter((candidate) => snapshot.classes.every((name) => candidate.classList.contains(name)))
+  return byClass.length === 1 && byClass[0] === direct ? direct : undefined
 }
 
 /** The viewport rectangle of one element. */

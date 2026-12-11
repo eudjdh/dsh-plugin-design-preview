@@ -44,6 +44,14 @@ export function createAnnotation({ overlay, post }: AnnotateOptions): Annotate {
   let hoverFrame = 0
   let lastTarget: Element | null = null
 
+  const setMode = (mode: AnnotateMode): void => {
+    active = mode
+    lastTarget = null
+    window.cancelAnimationFrame(hoverFrame)
+    overlay.outline(null)
+    document.documentElement.style.cursor = mode === 'annotate' ? 'crosshair' : ''
+  }
+
   const hit = (clientX: number, clientY: number): Element | null => {
     const element = document.elementFromPoint(clientX, clientY)
     return isOwnUi(element) ? null : element
@@ -93,6 +101,7 @@ export function createAnnotation({ overlay, post }: AnnotateOptions): Annotate {
     if (active !== 'annotate' || event.key !== 'Escape') return
     event.preventDefault()
     event.stopImmediatePropagation()
+    setMode('browse')
     post({ v: 1, type: 'escape' })
   }
 
@@ -109,12 +118,7 @@ export function createAnnotation({ overlay, post }: AnnotateOptions): Annotate {
   window.addEventListener('resize', onScroll, { passive: true })
 
   return {
-    setMode(mode) {
-      active = mode
-      lastTarget = null
-      overlay.outline(null)
-      document.documentElement.style.cursor = mode === 'annotate' ? 'crosshair' : ''
-    },
+    setMode,
     mode: () => active,
     destroy() {
       window.removeEventListener('pointermove', onPointerMove, true)

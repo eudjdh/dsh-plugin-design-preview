@@ -13,18 +13,22 @@ import type { FrameMessage, HostMessage, PinTarget } from '../../shared/protocol
 import type {
   AnnotateMode,
   ColorScheme,
+  CommentInteraction,
   ElementSnapshot,
   FrameCapabilities,
   Language,
   Rect,
   TweakGroup,
   VariantState,
+  WidgetState,
 } from '../../shared/types.ts'
 
 export interface BridgePick {
   readonly selector: string
   readonly snapshot: ElementSnapshot
   readonly rect: Rect
+  readonly variant?: string
+  readonly interaction?: CommentInteraction
 }
 
 export interface BridgeState {
@@ -50,7 +54,7 @@ export interface BridgeCallbacks {
   onEscape(): void
   onFollowUp(prompt: string): void
   onOpenExternal(href: string): void
-  onWidgetState(state: unknown): void
+  onWidgetState(state: WidgetState): void
 }
 
 const EMPTY_CAPABILITIES: FrameCapabilities = { tweaks: false, carousel: false }
@@ -104,6 +108,7 @@ export function useBridge(
       const channel = new MessageChannel()
       portRef.current = channel.port1
       channel.port1.onmessage = (messageEvent: MessageEvent) => {
+        if (portRef.current !== channel.port1) return
         const message: unknown = messageEvent.data
         if (!isFrameMessage(message)) return
         handleFrameMessage(message, setState, callbacksRef.current)
@@ -122,7 +127,6 @@ export function useBridge(
         '*',
         [channel.port2],
       )
-      setState((previous) => ({ ...previous, connected: true }))
     }
     window.addEventListener('message', onMessage)
     return () => {
@@ -165,7 +169,7 @@ function handleFrameMessage(
       setState((previous) => ({ ...previous, connected: true, capabilities: message.capabilities }))
       break
     case 'pick':
-      callbacks.onPick({ selector: message.selector, snapshot: message.snapshot, rect: message.rect })
+      callbacks.onPick(message)
       break
     case 'escape':
       callbacks.onEscape()

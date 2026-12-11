@@ -6,7 +6,8 @@
  * memory here and mirrored by the host document.
  */
 import type { PostFrame } from '../../shared/protocol.ts'
-import type { ColorScheme } from '../../shared/types.ts'
+import { MAX_WIDGET_STATE_LENGTH } from '../../shared/constants.ts'
+import type { ColorScheme, WidgetState } from '../../shared/types.ts'
 
 interface FollowUpOptions {
   readonly prompt?: unknown
@@ -29,6 +30,8 @@ interface OpenAIGlobals {
 export interface OpenAIShim {
   /** Apply a new scheme and republish the globals event. */
   sync(scheme: ColorScheme): void
+  /** Apply a comment's state to this preview without replacing the saved session state. */
+  restore(next: WidgetState): void
   /** The state currently held in memory. */
   state(): Record<string, unknown> | null
 }
@@ -40,7 +43,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 function serializeState(value: unknown): Record<string, unknown> {
   if (!isPlainObject(value)) throw new TypeError('Widget state must be a JSON object')
   const serialized = JSON.stringify(value)
-  if (serialized.length > 16 * 1024) throw new TypeError('Widget state must be at most 16 KiB')
+  if (serialized.length > MAX_WIDGET_STATE_LENGTH) throw new TypeError('Widget state must be at most 16 KiB')
   return JSON.parse(serialized) as Record<string, unknown>
 }
 
@@ -50,8 +53,14 @@ function serializeState(value: unknown): Record<string, unknown> {
  * @param initial - state restored by the host for this file.
  * @returns the shim, used to push theme changes.
  */
-export function installOpenAI(post: PostFrame, initial: Record<string, unknown> | null): OpenAIShim {
-  let state: Record<string, unknown> | null = initial
+export function installOpenAI(post: PostFrame, initial: WidgetState): OpenAIShim {
+  let state = initial
+
+  const updateState = (next: WidgetState): void => {
+    state = next
+    openai.widgetState = next
+    window.dispatchEvent(new CustomEvent('openai:set_globals', { detail: { globals: { widgetState: next } } }))
+  }
 
   const openai: OpenAIGlobals = {
     theme: 'light',
@@ -62,10 +71,8 @@ export function installOpenAI(post: PostFrame, initial: Record<string, unknown> 
     stateModelContext: 'none',
     async setWidgetState(next: unknown) {
       const serialized = serializeState(typeof next === 'function' ? (next as (previous: unknown) => unknown)(state) : next)
-      state = serialized
-      openai.widgetState = serialized
       post({ v: 1, type: 'widget-state', state: serialized })
-      window.dispatchEvent(new CustomEvent('openai:set_globals', { detail: { globals: { widgetState: serialized } } }))
+      updateState(serialized)
     },
     async sendFollowUpMessage(options: FollowUpOptions) {
       const prompt = typeof options?.prompt === 'string' ? options.prompt : ''
@@ -90,6 +97,7 @@ export function installOpenAI(post: PostFrame, initial: Record<string, unknown> 
       publish()
       window.dispatchEvent(new CustomEvent('openai:set_globals', { detail: { globals: { theme: scheme, visualizationTheme: scheme } } }))
     },
+    restore: updateState,
     state() {
       return state
     },

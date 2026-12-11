@@ -5,19 +5,13 @@
  * change, or the document scrolls, the frame resolves each stored selector,
  * redraws pins and reports which comments still match.
  */
-import type { PostFrame } from '../../shared/protocol.ts'
-import type { ElementSnapshot, Rect } from '../../shared/types.ts'
+import type { PinTarget, PostFrame } from '../../shared/protocol.ts'
+import type { Rect } from '../../shared/types.ts'
 import type { Overlay } from './overlay.ts'
 import { rectOf, resolveElement } from './selector.ts'
 
-export interface PinComment {
-  readonly id: string
-  readonly selector: string
-  readonly snapshot?: ElementSnapshot
-}
-
 export interface Pins {
-  set(comments: readonly PinComment[]): void
+  set(comments: readonly PinTarget[]): void
   /** Reposition after scroll, resize or a variant switch. */
   refresh(): void
   destroy(): void
@@ -27,17 +21,20 @@ export interface Pins {
  * Create the pin controller.
  * @param overlay - overlay that draws the pins.
  * @param post - frame-to-host sender.
+ * @param variantOf - name of the currently visible carousel variant.
  * @returns the controller.
  */
-export function createPins(overlay: Overlay, post: PostFrame): Pins {
-  let comments: readonly PinComment[] = []
+export function createPins(overlay: Overlay, post: PostFrame, variantOf: () => string | undefined): Pins {
+  let comments: readonly PinTarget[] = []
   const positions = new Map<string, Rect>()
   let frame = 0
 
   const draw = (): void => {
     const items: { id: string; index: number; rect: Rect }[] = []
     const results: { id: string; ok: boolean; rect?: Rect }[] = []
+    const variant = variantOf()
     comments.forEach((comment, index) => {
+      if (comment.variant !== undefined && comment.variant !== variant) return
       const element = resolveElement(comment.selector, comment.snapshot)
       if (!element) {
         results.push({ id: comment.id, ok: false })
