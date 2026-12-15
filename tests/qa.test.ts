@@ -14,14 +14,21 @@ import { join } from 'node:path'
 import {
   QA_CHROMIUM_ENV,
   QA_COLOR_SCHEMES,
+  QA_CONTRAST_AA_LARGE,
+  QA_CONTRAST_AA_NORMAL,
   QA_DEFAULT_SETTLE_MS,
   QA_DEFAULT_TIMEOUT_MS,
+  QA_LARGE_BOLD_PX,
+  QA_LARGE_TEXT_PX,
+  QA_TARGET_SIZE_MIN,
+  QA_TARGET_SIZE_TOUCH,
   QA_TOOL_NAME,
   QA_VIEWPORTS,
   QA_VIEWPORT_PRESETS,
   QaBrowserUnavailableError,
   createQaTool,
   displayResourceUrl,
+  emptyAccessibilityReport,
   pngDimensions,
   registerQaTool,
   renderDesignQa,
@@ -33,13 +40,17 @@ import {
   summarizeQa,
   validateQaArgs,
   writeQaFallbackPng,
+  type QaAccessibilityReport,
   type QaBrowser,
   type QaBrowserLauncher,
   type QaChecks,
   type QaColorScheme,
+  type QaContrastFailure,
   type QaConsoleMessage,
   type QaContext,
   type QaContextOptions,
+  type QaFontIssue,
+  type QaImageAltIssue,
   type QaImageAttachmentRef,
   type QaLaunchOptions,
   type QaPage,
@@ -47,6 +58,7 @@ import {
   type QaResponse,
   type QaSaveImageAttachment,
   type QaScreenshotOptions,
+  type QaTargetSizeIssue,
   type QaToolDefinition,
   type QaToolDeps,
   type QaToolRegistry,
@@ -80,6 +92,7 @@ interface FakeScript {
     offenders: Array<{ selector: string; right: number; width: number }>
     imageFailureCount: number
     imageFailures: Array<{ src: string; alt?: string; reason: 'failed' | 'pending' }>
+    accessibility: Record<string, unknown>
   }>
   screenshot?: Uint8Array
   holdEvaluate?: boolean
@@ -303,7 +316,7 @@ beforeAll(async () => {
   )
   await writeFile(
     join(workspace, 'designs', 'long.html'),
-    `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0}main{display:flex;flex-direction:column;gap:12px;padding:12px}section{height:220px;border-radius:12px;background:light-dark(#eef1f7,#1b202b)}</style></head><body><main>${'<section>Section</section>'.repeat(12)}</main></body></html>`,
+    `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;color:light-dark(#16181d,#eef1f8)}main{display:flex;flex-direction:column;gap:12px;padding:12px}section{height:220px;border-radius:12px;background:light-dark(#eef1f7,#1b202b)}</style></head><body><main>${'<section>Section</section>'.repeat(12)}</main></body></html>`,
   )
   // A 1x1 transparent PNG for the lazy-loading browser fixture.
   const pixel = Buffer.from(
@@ -326,7 +339,115 @@ beforeAll(async () => {
   )
   await writeFile(
     join(workspace, 'overflow.html'),
-    '<!doctype html><html><head><style>html,body{margin:0}</style></head><body><div class="hero-card" style="width:480px;height:60px;background:#e44">Wide card</div><div style="overflow-x:hidden"><div class="clipped" style="width:640px;height:20px;background:#44e">Clipped decorative band</div></div></body></html>',
+    '<!doctype html><html><head><style>html,body{margin:0}</style></head><body><div class="hero-card" style="width:480px;height:60px;background:#e8e8e8">Wide card</div><div style="overflow-x:hidden"><div class="clipped" style="width:640px;height:20px;background:#d8d8d8">Clipped decorative band</div></div></body></html>',
+  )
+  // Accessibility fixtures: contrast, target sizes, image alt, and fonts.
+  await mkdir(join(workspace, 'a11y'), { recursive: true })
+  await writeFile(join(workspace, 'a11y', 'pixel.png'), pixel)
+  await writeFile(
+    join(workspace, 'a11y', 'contrast.html'),
+    `<!doctype html><html><head><style>
+  html,body{margin:0}
+  body{background:#ffffff;color:#111111;font-family:Arial,sans-serif}
+  .pass{color:#767676}
+  .fail{color:#777777}
+  .large-pass{color:#888888;font-size:28px}
+  .large-fail{color:#888888;font-size:22px}
+  .bold-pass{color:#888888;font-size:19px;font-weight:700}
+  .bold-fail{color:#888888;font-size:18px;font-weight:700}
+  .bold-edge{color:#888888;font-size:18.66px;font-weight:700}
+  .opacity-fail{color:#000000;background:#ffffff;opacity:0.4}
+  .parent-opacity{opacity:0.4}
+  .parent-opacity p{color:#000000}
+  .rgba-fail{background:rgba(0,0,0,0.5);color:#ffffff}
+  .card{background:#000000;color:#ffffff}
+  .card .low{color:#333333}
+  #gradient-parent{background:linear-gradient(90deg,#000,#444);padding:8px}
+  #gradient-child-card{background:#ffffff;color:#777777}
+  #gradient-text{margin:0;color:#ffffff}
+  .hidden{display:none;color:#eee;background:#fff}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);color:#eee;background:#fff}
+  .transparent{color:transparent;background:#fff}
+  </style></head><body>
+  <p id="pass" class="pass">Pass text</p>
+  <p id="fail" class="fail">Fail text</p>
+  <p id="large-pass" class="large-pass">Large pass</p>
+  <p id="large-fail" class="large-fail">Large fail</p>
+  <p id="bold-pass" class="bold-pass">Bold pass</p>
+  <p id="bold-fail" class="bold-fail">Bold fail</p>
+  <p id="bold-edge-pass" class="bold-edge">Bold edge pass</p>
+  <p id="opacity-fail" class="opacity-fail">Opacity fail</p>
+  <div class="parent-opacity"><p id="parent-opacity-fail">Parent opacity fail</p></div>
+  <p id="rgba-fail" class="rgba-fail">RGBA fail</p>
+  <div class="card"><p id="card-pass">Card pass</p><p id="card-fail" class="low">Card fail</p></div>
+  <div id="gradient-parent"><div id="gradient-child-card">Gradient child card</div><p id="gradient-text">Gradient text skipped</p></div>
+  <p id="hidden-text" class="hidden">Hidden</p>
+  <p id="aria-hidden-text" aria-hidden="true" style="color:#777;background:#fff">Aria hidden</p>
+  <p id="sr-only-text" class="sr-only">SR only</p>
+  <p id="transparent-text" class="transparent">Transparent</p>
+  </body></html>`,
+  )
+  await writeFile(
+    join(workspace, 'a11y', 'targets.html'),
+    `<!doctype html><html><head><style>
+  html,body{margin:0}
+  body{background:#fff;color:#111;font-family:Arial,sans-serif}
+  button{background:#111;color:#fff;border:0;padding:0}
+  .tiny{width:20px;height:20px}
+  .ok{width:24px;height:24px}
+  .touch{width:32px;height:32px}
+  .short{width:100px;height:20px}
+  .tiny-link{display:inline-block;width:20px;height:20px;background:#111}
+  input.tiny{border:0;box-sizing:border-box}
+  </style></head><body>
+  <button id="tiny-btn" class="tiny" aria-label="Tiny icon">x</button>
+  <button id="ok-btn" class="ok">OK</button>
+  <button id="touch-btn" class="touch">Touch</button>
+  <button id="short-btn" class="short">Short</button>
+  <a id="inline-link" href="#">An inline text link in a sentence</a>
+  <a id="tiny-link" class="tiny-link" href="#" aria-label="Tiny link"></a>
+  <div id="hidden-btn" style="display:none"><button>hidden</button></div>
+  <div role="button" id="role-tiny" tabindex="0" class="tiny">R</div>
+  <input id="tiny-input" class="tiny" aria-label="tiny input" />
+  <div id="tabindex-tiny" tabindex="0" class="tiny">T</div>
+  </body></html>`,
+  )
+  await writeFile(
+    join(workspace, 'a11y', 'alts.html'),
+    `<!doctype html><html><head><style>html,body{margin:0;background:#fff;color:#111;font-family:Arial,sans-serif}</style></head><body>
+  <img id="ok-img" src="./pixel.png" alt="A meaningful chart" width="20" height="20">
+  <img id="missing-img" src="./pixel.png" width="20" height="20">
+  <img id="decorative-img" src="./pixel.png" alt="" width="20" height="20">
+  <a id="linked-empty" href="#"><img id="linked-empty-img" src="./pixel.png" alt="" width="60" height="60"></a>
+  <a id="linked-noalt" href="#"><img id="linked-noalt-img" src="./pixel.png" width="60" height="60"></a>
+  <a id="linked-ok" href="#"><img id="linked-ok-img" src="./pixel.png" alt="Open details" width="60" height="60"></a>
+  <a id="linked-other-name" href="#"><img id="linked-other-img" src="./pixel.png" alt="" width="60" height="60"><span>Details</span></a>
+  <img id="role-img-empty" src="./pixel.png" alt="" role="img" width="20" height="20">
+  <img id="aria-hidden-img" src="./pixel.png" aria-hidden="true" width="20" height="20">
+  <img id="hidden-img" src="./pixel.png" style="display:none">
+  </body></html>`,
+  )
+  await writeFile(
+    join(workspace, 'a11y', 'fonts.html'),
+    `<!doctype html><html><head><style>
+  @font-face { font-family: "QA Missing Local"; src: local("Nonexistent QA Font 98765"); }
+  @font-face { font-family: "QA Missing Url"; src: url("./missing-font.woff2") format("woff2"); }
+  html,body{margin:0;background:#fff;color:#111;font-family:Arial,sans-serif}
+  .bad-local { font-family: "QA Missing Local", Arial, sans-serif; font-size: 16px; }
+  .bad-url { font-family: "QA Missing Url", Arial, sans-serif; font-size: 16px; }
+  .good { font-family: Arial, sans-serif; }
+  </style></head><body>
+  <p id="font-local" class="bad-local">Local missing font</p>
+  <p id="font-url" class="bad-url">URL missing font</p>
+  <p id="font-good" class="good">Good font</p>
+  </body></html>`,
+  )
+  await writeFile(
+    join(workspace, 'a11y', 'light-dark.html'),
+    `<!doctype html><html><head><style>
+  html,body{margin:0}
+  body{background:light-dark(#ffffff,#101010);color:light-dark(#777777,#dddddd);font-family:Arial,sans-serif}
+  </style></head><body><p id="ld-text">Light-dark text</p></body></html>`,
   )
   outsideFile = join(tempRoot, 'outside', 'outside.html')
   await writeFile(outsideFile, '<!doctype html><html><body>outside</body></html>')
@@ -357,6 +478,12 @@ describe('viewport, theme, and argument validation', () => {
     expect(QA_TOOL_NAME).toBe('design_preview_qa')
     expect(QA_DEFAULT_TIMEOUT_MS).toBeGreaterThan(0)
     expect(QA_DEFAULT_SETTLE_MS).toBeGreaterThan(0)
+    expect(QA_CONTRAST_AA_NORMAL).toBe(4.5)
+    expect(QA_CONTRAST_AA_LARGE).toBe(3)
+    expect(QA_LARGE_TEXT_PX).toBe(24)
+    expect(QA_LARGE_BOLD_PX).toBe(18.66)
+    expect(QA_TARGET_SIZE_MIN).toBe(24)
+    expect(QA_TARGET_SIZE_TOUCH).toBe(44)
   })
 
   it('resolves viewport presets and rejects unknown ones', () => {
@@ -854,6 +981,134 @@ describe('renderDesignQa with a fake launcher', () => {
     expect(harness.calls.context).toHaveLength(0)
     expect(harness.calls.closes).toEqual(['browser'])
   })
+
+  it('normalizes accessibility findings, preserves true counts, and fails ok when only a11y checks fail', async () => {
+    const harness = createFakeHarness({
+      inspection: {
+        accessibility: {
+          contrastFailures: [
+            {
+              selector: 'p#low',
+              text: 'Low contrast',
+              fg: '#777777',
+              bg: '#ffffff',
+              ratio: 4.48,
+              size: 16,
+              required: 4.5,
+              large: false,
+              fontWeight: 400,
+            },
+            { selector: 'p#bad', text: 'Malformed' },
+          ],
+          contrastCount: 14,
+          smallTargets: [
+            { selector: 'button#tiny', label: 'Tiny', rect: { x: 4, y: 8, width: 20, height: 20 }, threshold: 24 },
+            { selector: 'button#bad', rect: { x: 0, y: 0, width: 'x', height: 20 }, threshold: 24 },
+          ],
+          smallTargetCount: 12,
+          touchGuidance: { minimum: 24, recommended: 44, underRecommended: 9 },
+          imageAltIssues: [
+            {
+              kind: 'missing-alt',
+              selector: 'img#logo',
+              src: 'file:///workspace/logo.png',
+              reason: 'image is missing the alt attribute',
+            },
+            {
+              kind: 'linked-image',
+              selector: 'img#link-icon',
+              src: './icon.png',
+              alt: '',
+              reason: 'linked image has empty alt text and its link/button has no other accessible name',
+            },
+            { kind: 'bogus', selector: 'img#x', src: 'x', reason: 'x' },
+          ],
+          imageAltCount: 3,
+          fontIssues: [
+            { kind: 'load-failure', family: 'QA Missing', weight: 'normal', style: 'normal', status: 'error' },
+            {
+              kind: 'fallback',
+              family: 'QA Missing',
+              selector: 'p#hero',
+              text: 'Hero text',
+              fontFamily: '"QA Missing", Arial, sans-serif',
+            },
+            { kind: 'other', family: 'Nope' },
+          ],
+          fontIssueCount: 5,
+        },
+      },
+    })
+    const result = await renderDesignQa({ ...renderBase, viewport: 'mobile', launcher: harness.launcher })
+
+    expect(result.ok).toBe(false)
+    expect(result.checks.counts).toEqual({
+      consoleErrors: 0,
+      pageErrors: 0,
+      brokenResources: 0,
+      imageFailures: 0,
+      overflowOffenders: 0,
+    })
+    expect(result.accessibility).toEqual({
+      contrastFailures: [
+        {
+          selector: 'p#low',
+          text: 'Low contrast',
+          fg: '#777777',
+          bg: '#ffffff',
+          ratio: 4.48,
+          size: 16,
+          required: 4.5,
+          large: false,
+          fontWeight: 400,
+        },
+      ],
+      smallTargets: [{ selector: 'button#tiny', label: 'Tiny', rect: { x: 4, y: 8, width: 20, height: 20 }, threshold: 24 }],
+      imageAltIssues: [
+        {
+          kind: 'missing-alt',
+          selector: 'img#logo',
+          src: 'logo.png',
+          reason: 'image is missing the alt attribute',
+        },
+        {
+          kind: 'linked-image',
+          selector: 'img#link-icon',
+          src: './icon.png',
+          alt: '',
+          reason: 'linked image has empty alt text and its link/button has no other accessible name',
+        },
+      ],
+      fontIssues: [
+        { kind: 'load-failure', family: 'QA Missing', weight: 'normal', style: 'normal', status: 'error' },
+        {
+          kind: 'fallback',
+          family: 'QA Missing',
+          selector: 'p#hero',
+          text: 'Hero text',
+          fontFamily: '"QA Missing", Arial, sans-serif',
+        },
+      ],
+      touchGuidance: { minimum: 24, recommended: 44, underRecommended: 9 },
+      counts: { contrastFailures: 14, smallTargets: 12, imageAltIssues: 3, fontIssues: 5 },
+    })
+  })
+
+  it('keeps ok true when only the 44px touch guidance is below target', async () => {
+    const harness = createFakeHarness({
+      inspection: {
+        accessibility: {
+          touchGuidance: { minimum: 24, recommended: 44, underRecommended: 2 },
+        },
+      },
+    })
+    const result = await renderDesignQa({ ...renderBase, launcher: harness.launcher })
+    expect(result.ok).toBe(true)
+    expect(result.accessibility).toEqual({
+      ...emptyAccessibilityReport(),
+      touchGuidance: { minimum: 24, recommended: 44, underRecommended: 2 },
+    })
+  })
 })
 
 // ---- Summary and ContentBlocks ---------------------------------------------
@@ -871,6 +1126,10 @@ function sampleChecks(overrides: Partial<QaChecks> = {}): QaChecks {
   }
 }
 
+function sampleAccessibility(overrides: Partial<QaAccessibilityReport> = {}): QaAccessibilityReport {
+  return { ...emptyAccessibilityReport(), ...overrides }
+}
+
 function makeValue(overrides: Partial<QaToolValue> = {}): QaToolValue {
   return {
     file: 'designs/demo.design.html',
@@ -883,6 +1142,7 @@ function makeValue(overrides: Partial<QaToolValue> = {}): QaToolValue {
     screenshot: { width: 1280, height: 800, bytes: 2048 },
     ok: true,
     checks: sampleChecks(),
+    accessibility: sampleAccessibility(),
     ...overrides,
   }
 }
@@ -960,6 +1220,114 @@ describe('summarizeQa and renderQaContent', () => {
     expect(summary).toContain('Console errors (showing 10 of 14):')
     expect(summary).toContain('- … and 4 more')
     expect(summary).toContain('Offending elements (showing 1 of 3):')
+    expect(summary).toContain('- … and 2 more')
+  })
+
+  it('lists accessibility failures, touch guidance, and font/image details', () => {
+    const accessibility = sampleAccessibility({
+      contrastFailures: [
+        {
+          selector: 'p#low',
+          text: 'Low contrast',
+          fg: '#777777',
+          bg: '#ffffff',
+          ratio: 4.48,
+          size: 16,
+          required: 4.5,
+          large: false,
+          fontWeight: 400,
+        },
+        {
+          selector: 'h1#big',
+          text: 'Big title',
+          fg: '#888888',
+          bg: '#ffffff',
+          ratio: 3.54,
+          size: 22,
+          required: 4.5,
+          large: false,
+          fontWeight: 700,
+        },
+      ],
+      smallTargets: [{ selector: 'button#tiny', label: 'Tiny icon', rect: { x: 4, y: 8, width: 20, height: 20 }, threshold: 24 }],
+      imageAltIssues: [{ kind: 'missing-alt', selector: 'img#logo', src: 'logo.png', reason: 'image is missing the alt attribute' }],
+      fontIssues: [
+        { kind: 'load-failure', family: 'QA Missing', weight: 'normal', style: 'normal', status: 'error' },
+        {
+          kind: 'fallback',
+          family: 'QA Missing',
+          selector: 'p#hero',
+          text: 'Hero',
+          fontFamily: '"QA Missing", Arial, sans-serif',
+        },
+      ],
+      touchGuidance: { minimum: 24, recommended: 44, underRecommended: 3 },
+      counts: { contrastFailures: 2, smallTargets: 1, imageAltIssues: 1, fontIssues: 2 },
+    })
+    const summary = summarizeQa(makeValue({ ok: false, accessibility }))
+    expect(summary).toContain(
+      'QA desktop light 1280x800 (viewport) of designs/demo.design.html: FAILED — 2 contrast failures; 1 small target; 1 image alt issue; 2 font issues.',
+    )
+    expect(summary).toContain('Contrast failures (2):')
+    expect(summary).toContain('- p#low "Low contrast": fg #777777 on bg #ffffff, ratio 4.48:1, size 16px, required 4.5:1')
+    expect(summary).toContain('- h1#big "Big title": fg #888888 on bg #ffffff, ratio 3.54:1, size 22px, required 4.5:1')
+    expect(summary).toContain('Small targets (1):')
+    expect(summary).toContain('- button#tiny "Tiny icon": 20x20px at (4, 8), minimum 24x24')
+    expect(summary).toContain(
+      'Touch guidance: 44x44 CSS px is recommended for touch targets (WCAG 2.5.8 minimum is 24x24); 3 interactive targets are below 44px.',
+    )
+    expect(summary).toContain('Image alt issues (1):')
+    expect(summary).toContain('- img#logo (logo.png): image is missing the alt attribute')
+    expect(summary).toContain('Font issues (2):')
+    expect(summary).toContain('- font load failure "QA Missing" (normal normal): error')
+    expect(summary).toContain(
+      '- font fallback p#hero "Hero": "QA Missing" is not loaded; computed font-family: "QA Missing", Arial, sans-serif',
+    )
+    expect(summary).not.toContain('Accessibility: contrast, target sizes, image alt, and fonts passed.')
+  })
+
+  it('reports passing accessibility and 44px guidance without failing the result', () => {
+    const summary = summarizeQa(
+      makeValue({
+        accessibility: sampleAccessibility({
+          touchGuidance: { minimum: 24, recommended: 44, underRecommended: 2 },
+        }),
+      }),
+    )
+    expect(summary).toContain('all checks passed.')
+    expect(summary).toContain('Accessibility: contrast, target sizes, image alt, and fonts passed.')
+    expect(summary).toContain('2 interactive targets are below 44px')
+  })
+
+  it('renders historical values without an accessibility section', () => {
+    const value = { ...makeValue(), accessibility: undefined } as unknown as QaToolValue
+    expect(() => summarizeQa(value)).not.toThrow()
+    expect(summarizeQa(value)).toContain('all checks passed.')
+    expect(summarizeQa(value)).toContain('Screenshot: 1280x800 PNG')
+  })
+
+  it('marks truncated accessibility lists explicitly', () => {
+    const many: QaContrastFailure[] = Array.from({ length: 12 }, (_, index) => ({
+      selector: `p#c${index}`,
+      text: `Text ${index}`,
+      fg: '#777777',
+      bg: '#ffffff',
+      ratio: 4.48,
+      size: 16,
+      required: 4.5,
+      large: false,
+      fontWeight: 400,
+    }))
+    const summary = summarizeQa(
+      makeValue({
+        ok: false,
+        accessibility: sampleAccessibility({
+          contrastFailures: many,
+          counts: { contrastFailures: 14, smallTargets: 0, imageAltIssues: 0, fontIssues: 0 },
+        }),
+      }),
+    )
+    expect(summary).toContain('Contrast failures (showing 12 of 14):')
     expect(summary).toContain('- … and 2 more')
   })
 
@@ -1159,6 +1527,11 @@ describe('design_preview_qa tool', () => {
   it('declares the path parameter, defaults, and a presentation row', () => {
     const tool = createQaTool()
     expect(tool.name).toBe(QA_TOOL_NAME)
+    expect(tool.description).toContain('accessibility checks')
+    expect(tool.description).toMatch(/contrast/)
+    expect(tool.description).toMatch(/24x24 target sizes/)
+    expect(tool.description).toMatch(/image alt text/)
+    expect(tool.description).toMatch(/loaded fonts/)
     expect(tool.parameters).toMatchObject({
       type: 'object',
       additionalProperties: false,
@@ -1251,6 +1624,7 @@ describe('design_preview_qa tool', () => {
     expect(value.screenshot).toEqual({ width: 390, height: 844, bytes: png.byteLength })
     expect(value.ok).toBe(false)
     expect(value.checks.consoleErrors).toEqual(['demo error'])
+    expect(value.accessibility).toEqual(emptyAccessibilityReport())
     expect(value.image).toEqual({
       attachmentId: 'att-42',
       mediaType: 'image/png',
@@ -1321,6 +1695,7 @@ describe('design_preview_qa tool', () => {
       timeout: QA_DEFAULT_TIMEOUT_MS,
     })
     expect(value.ok).toBe(true)
+    expect(value.accessibility).toEqual(emptyAccessibilityReport())
     expect(value.pageHeight).toBe(3336)
     expect(value.screenshot).toEqual({ width: 390, height: 3336, bytes: png.byteLength })
     expect(value.image?.originalDimensions).toEqual({ width: 390, height: 3336 })
@@ -1351,6 +1726,7 @@ describe('design_preview_qa tool', () => {
     const rawValue = await tool.execute({ path: 'designs/demo.design.html' }, makeExec())
     const value = rawValue as QaToolValue
     expect(value.ok).toBe(true)
+    expect(value.accessibility).toEqual(emptyAccessibilityReport())
     expect(value.image).toBeUndefined()
     expect(value.note).toBe('attachment service unavailable')
     expect(value.imagePath).toBeDefined()
@@ -1525,10 +1901,128 @@ describe('design_preview_qa tool', () => {
     expect(harness.calls.launch).toHaveLength(0)
   })
 
+  it('fails ok and renders accessibility sections when only a11y checks fail', async () => {
+    const png = makePng(390, 844, 16)
+    const harness = createFakeHarness({
+      inspection: {
+        innerWidth: 390,
+        scrollWidth: 390,
+        scrollHeight: 844,
+        accessibility: {
+          contrastFailures: [
+            {
+              selector: 'p#low',
+              text: 'Low contrast',
+              fg: '#777777',
+              bg: '#ffffff',
+              ratio: 4.48,
+              size: 16,
+              required: 4.5,
+              large: false,
+              fontWeight: 400,
+            },
+          ],
+          contrastCount: 1,
+          touchGuidance: { minimum: 24, recommended: 44, underRecommended: 0 },
+          fontIssues: [{ kind: 'load-failure', family: 'QA Missing', weight: 'normal', style: 'normal', status: 'error' }],
+          fontIssueCount: 1,
+        },
+      },
+      screenshot: png,
+    })
+    const attachments = createAttachments((inputs) => {
+      const first = inputs[0]!
+      return [
+        {
+          attachmentId: 'att-a11y',
+          mediaType: first.mediaType,
+          bytes: first.data.byteLength,
+          width: 390,
+          height: 844,
+          ...(first.name !== undefined ? { name: first.name } : {}),
+        },
+      ]
+    })
+    const tool = createQaTool({
+      launch: harness.launcher,
+      workspace: workspaceReal,
+      getService: (name) => (name === 'attachments' ? attachments.service : undefined),
+    })
+    const value = (await tool.execute({ path: 'designs/demo.design.html', viewport: 'mobile' }, makeExec())) as QaToolValue
+    expect(value.ok).toBe(false)
+    expect(value.checks.counts).toEqual({
+      consoleErrors: 0,
+      pageErrors: 0,
+      brokenResources: 0,
+      imageFailures: 0,
+      overflowOffenders: 0,
+    })
+    expect(value.accessibility.counts).toEqual({
+      contrastFailures: 1,
+      smallTargets: 0,
+      imageAltIssues: 0,
+      fontIssues: 1,
+    })
+    expect(value.image?.attachmentId).toBe('att-a11y')
+    const blocks = tool.output.render({}, value as never)
+    expect(blocks).toHaveLength(2)
+    expect(blocks[0]).toMatchObject({ type: 'text' })
+    if (blocks[0]?.type === 'text') {
+      expect(blocks[0].text).toContain('FAILED — 1 contrast failure; 1 font issue.')
+      expect(blocks[0].text).toContain('Contrast failures (1):')
+      expect(blocks[0].text).toContain(
+        '- p#low "Low contrast": fg #777777 on bg #ffffff, ratio 4.48:1, size 16px, required 4.5:1',
+      )
+      expect(blocks[0].text).toContain('Font issues (1):')
+      expect(blocks[0].text).toContain('- font load failure "QA Missing" (normal normal): error')
+      expect(blocks[0].text).not.toContain('Accessibility: contrast, target sizes, image alt, and fonts passed.')
+    }
+  })
+
   it('returns a schema-valid value under the DSH tool output validator', async () => {
     const validator = await loadDshValidator()
     const harness = createFakeHarness({
-      inspection: { innerWidth: 390, scrollWidth: 414, scrollHeight: 1200, offenderCount: 1, offenders: [{ selector: 'div.x', right: 414, width: 400 }] },
+      inspection: {
+        innerWidth: 390,
+        scrollWidth: 414,
+        scrollHeight: 1200,
+        offenderCount: 1,
+        offenders: [{ selector: 'div.x', right: 414, width: 400 }],
+        accessibility: {
+          contrastFailures: [
+            {
+              selector: 'p#low',
+              text: 'Low',
+              fg: '#777777',
+              bg: '#ffffff',
+              ratio: 4.48,
+              size: 16,
+              required: 4.5,
+              large: false,
+              fontWeight: 400,
+            },
+          ],
+          contrastCount: 1,
+          smallTargets: [{ selector: 'button#tiny', label: 'Tiny', rect: { x: 0, y: 0, width: 20, height: 20 }, threshold: 24 }],
+          smallTargetCount: 1,
+          touchGuidance: { minimum: 24, recommended: 44, underRecommended: 2 },
+          imageAltIssues: [
+            { kind: 'missing-alt', selector: 'img#logo', src: './logo.png', reason: 'image is missing the alt attribute' },
+          ],
+          imageAltCount: 1,
+          fontIssues: [
+            { kind: 'load-failure', family: 'QA Missing', weight: 'normal', style: 'normal', status: 'error' },
+            {
+              kind: 'fallback',
+              family: 'QA Missing',
+              selector: 'p#hero',
+              text: 'Hero',
+              fontFamily: '"QA Missing", Arial, sans-serif',
+            },
+          ],
+          fontIssueCount: 2,
+        },
+      },
       requestFailed: [{ url: 'file:///workspace/missing.png', errorText: 'net::ERR_FILE_NOT_FOUND', resourceType: 'image' }],
       console: [{ type: 'error', text: 'oops' }],
       screenshot: makePng(390, 1200, 15),
@@ -1542,6 +2036,13 @@ describe('design_preview_qa tool', () => {
     const values: unknown[] = []
     values.push(await tool.execute({ path: 'designs/demo.design.html', viewport: 'mobile', theme: 'dark' }, exec))
     values.push(await tool.execute({ path: 'designs/demo.design.html', viewport: 'mobile', fullPage: true }, exec))
+    const first = values[0] as QaToolValue
+    expect(first.accessibility.counts).toEqual({
+      contrastFailures: 1,
+      smallTargets: 1,
+      imageAltIssues: 1,
+      fontIssues: 2,
+    })
     if (validator) {
       expect(() => validator.assertSupportedJsonSchema(tool.output.schema)).not.toThrow()
       for (const value of values) {
@@ -1552,7 +2053,14 @@ describe('design_preview_qa tool', () => {
       // The structural DSH types stay valid even when the optional validator package is absent.
       expect(values).toHaveLength(2)
     }
-    expect(tool.output.schema).toMatchObject({ type: 'object', additionalProperties: false })
+    expect(tool.output.schema).toMatchObject({
+      type: 'object',
+      additionalProperties: false,
+      required: expect.arrayContaining(['accessibility']),
+    })
+    expect(tool.output.schema).toMatchObject({
+      properties: expect.objectContaining({ accessibility: expect.any(Object) }),
+    })
   })
 })
 
@@ -1618,6 +2126,7 @@ browserDescribe('renderDesignQa in headless Chromium', () => {
         imageFailures: 0,
         overflowOffenders: 0,
       })
+      expect(result.accessibility).toEqual(emptyAccessibilityReport())
       expect(result.pngWidth).toBe(1280)
       expect(result.pngHeight).toBe(800)
       expect(pngDimensions(result.png)).toEqual({ width: 1280, height: 800 })
@@ -1657,6 +2166,7 @@ browserDescribe('renderDesignQa in headless Chromium', () => {
       expect(result.checks.counts.brokenResources).toBe(result.checks.brokenResources.length)
 
       expect(result.checks.imageFailures).toEqual([{ src: './missing.png', alt: 'Missing', reason: 'failed' }])
+      expect(result.accessibility).toEqual(emptyAccessibilityReport())
       expect(result.checks.horizontalOverflow.overflow).toBe(false)
       expect(result.checks.horizontalOverflow.viewportWidth).toBe(390)
       expect(result.pngWidth).toBe(390)
@@ -1805,6 +2315,7 @@ browserDescribe('renderDesignQa in headless Chromium', () => {
         overflowPx: 0,
         offenders: [],
       })
+      expect(full.accessibility).toEqual(emptyAccessibilityReport())
 
       const tablet = await renderDesignQa({ ...longDesign, viewport: 'tablet', theme: 'light' })
       expect(tablet.ok).toBe(true)
@@ -1813,6 +2324,348 @@ browserDescribe('renderDesignQa in headless Chromium', () => {
       expect(tablet.pageHeight).toBeGreaterThan(1024)
       expect(tablet.checks.horizontalOverflow.overflow).toBe(false)
       expect(tablet.checks.horizontalOverflow.viewportWidth).toBe(768)
+      expect(tablet.accessibility).toEqual(emptyAccessibilityReport())
+    },
+  )
+
+  it(
+    'detects WCAG AA contrast failures, thresholds, transparency, and inherited opacity',
+    { timeout: 60_000 },
+    async () => {
+      const result = await renderDesignQa({
+        ...browserBase(),
+        path: join(workspaceReal, 'a11y', 'contrast.html'),
+        displayPath: 'a11y/contrast.html',
+        viewport: 'desktop',
+        theme: 'light',
+      })
+      expect(result.ok).toBe(false)
+      expect(result.checks.counts).toEqual({
+        consoleErrors: 0,
+        pageErrors: 0,
+        brokenResources: 0,
+        imageFailures: 0,
+        overflowOffenders: 0,
+      })
+      expect(result.checks.horizontalOverflow.overflow).toBe(false)
+
+      const a11y = result.accessibility
+      expect(a11y.counts).toEqual({ contrastFailures: 8, smallTargets: 0, imageAltIssues: 0, fontIssues: 0 })
+      expect(a11y.touchGuidance).toEqual({
+        minimum: QA_TARGET_SIZE_MIN,
+        recommended: QA_TARGET_SIZE_TOUCH,
+        underRecommended: 0,
+      })
+      expect(a11y.contrastFailures.map((failure) => failure.selector)).toEqual([
+        'p#fail',
+        'p#large-fail',
+        'p#bold-fail',
+        'p#opacity-fail',
+        'p#parent-opacity-fail',
+        'p#rgba-fail',
+        'p#card-fail',
+        'div#gradient-child-card',
+      ])
+      const bySelector = new Map(a11y.contrastFailures.map((failure) => [failure.selector, failure]))
+      expect(bySelector.get('p#fail')).toEqual({
+        selector: 'p#fail',
+        text: 'Fail text',
+        fg: '#777777',
+        bg: '#ffffff',
+        ratio: 4.48,
+        size: 16,
+        required: QA_CONTRAST_AA_NORMAL,
+        large: false,
+        fontWeight: 400,
+      })
+      // Normal-size #888 fails; 22px fails; bold 18px is still below the 18.66px bold threshold.
+      expect(bySelector.get('p#large-fail')).toMatchObject({
+        fg: '#888888',
+        bg: '#ffffff',
+        ratio: 3.54,
+        size: 22,
+        required: QA_CONTRAST_AA_NORMAL,
+        large: false,
+      })
+      expect(bySelector.get('p#bold-fail')).toMatchObject({
+        fg: '#888888',
+        bg: '#ffffff',
+        ratio: 3.54,
+        size: 18,
+        required: QA_CONTRAST_AA_NORMAL,
+        large: false,
+        fontWeight: 700,
+      })
+      // Opacity on the text element and inherited from a parent both composite against #fff.
+      expect(bySelector.get('p#opacity-fail')).toMatchObject({
+        fg: '#999999',
+        bg: '#ffffff',
+        ratio: 2.85,
+        required: QA_CONTRAST_AA_NORMAL,
+      })
+      expect(bySelector.get('p#parent-opacity-fail')).toMatchObject({
+        fg: '#999999',
+        bg: '#ffffff',
+        ratio: 2.85,
+        required: QA_CONTRAST_AA_NORMAL,
+      })
+      // Semi-transparent black background composites over white to ~#7f7f7f.
+      expect(bySelector.get('p#rgba-fail')).toMatchObject({
+        fg: '#ffffff',
+        bg: '#7f7f7f',
+        ratio: 4,
+        required: QA_CONTRAST_AA_NORMAL,
+      })
+      // Background inheritance from an ancestor card.
+      expect(bySelector.get('p#card-fail')).toMatchObject({
+        fg: '#333333',
+        bg: '#000000',
+        ratio: 1.66,
+        required: QA_CONTRAST_AA_NORMAL,
+      })
+      // Text on an opaque child card is measurable even though its parent is a gradient.
+      expect(bySelector.get('div#gradient-child-card')).toMatchObject({
+        fg: '#777777',
+        bg: '#ffffff',
+        ratio: 4.48,
+        required: QA_CONTRAST_AA_NORMAL,
+      })
+      for (const skipped of [
+        'p#pass',
+        'p#large-pass',
+        'p#bold-pass',
+        'p#bold-edge-pass',
+        'p#card-pass',
+        'p#gradient-text',
+        'p#hidden-text',
+        'p#aria-hidden-text',
+        'p#sr-only-text',
+        'p#transparent-text',
+      ]) {
+        expect(bySelector.has(skipped)).toBe(false)
+      }
+      expect(QA_CONTRAST_AA_LARGE).toBe(3)
+      expect(QA_LARGE_TEXT_PX).toBe(24)
+      expect(QA_LARGE_BOLD_PX).toBe(18.66)
+    },
+  )
+
+  it(
+    'resolves light-dark() contrast per theme',
+    { timeout: 60_000 },
+    async () => {
+      const base = {
+        ...browserBase(),
+        path: join(workspaceReal, 'a11y', 'light-dark.html'),
+        displayPath: 'a11y/light-dark.html',
+        viewport: 'desktop' as const,
+      }
+      const light = await renderDesignQa({ ...base, theme: 'light' })
+      expect(light.ok).toBe(false)
+      expect(light.accessibility.counts).toEqual({ contrastFailures: 1, smallTargets: 0, imageAltIssues: 0, fontIssues: 0 })
+      expect(light.accessibility.contrastFailures).toEqual([
+        {
+          selector: 'p#ld-text',
+          text: 'Light-dark text',
+          fg: '#777777',
+          bg: '#ffffff',
+          ratio: 4.48,
+          size: 16,
+          required: QA_CONTRAST_AA_NORMAL,
+          large: false,
+          fontWeight: 400,
+        },
+      ])
+
+      const dark = await renderDesignQa({ ...base, theme: 'dark' })
+      expect(dark.ok).toBe(true)
+      expect(dark.accessibility).toEqual(emptyAccessibilityReport())
+    },
+  )
+
+  it(
+    'flags interactive targets below 24x24 and reports 44px touch guidance separately',
+    { timeout: 60_000 },
+    async () => {
+      const result = await renderDesignQa({
+        ...browserBase(),
+        path: join(workspaceReal, 'a11y', 'targets.html'),
+        displayPath: 'a11y/targets.html',
+        viewport: 'desktop',
+        theme: 'light',
+      })
+      expect(result.ok).toBe(false)
+      expect(result.checks.counts).toEqual({
+        consoleErrors: 0,
+        pageErrors: 0,
+        brokenResources: 0,
+        imageFailures: 0,
+        overflowOffenders: 0,
+      })
+      const a11y = result.accessibility
+      expect(a11y.counts).toEqual({ contrastFailures: 0, smallTargets: 6, imageAltIssues: 0, fontIssues: 0 })
+      // 20/32/20/20/20/20 + the 24x24 ok button are all below the 44px touch guidance.
+      expect(a11y.touchGuidance).toEqual({ minimum: 24, recommended: 44, underRecommended: 8 })
+      expect(a11y.smallTargets.map((target) => target.selector)).toEqual([
+        'button#tiny-btn',
+        'button#short-btn',
+        'a#tiny-link',
+        'div#role-tiny',
+        'input#tiny-input',
+        'div#tabindex-tiny',
+      ])
+      const bySelector = new Map(a11y.smallTargets.map((target) => [target.selector, target]))
+      expect(bySelector.get('button#tiny-btn')).toMatchObject({
+        label: 'Tiny icon',
+        rect: { width: 20, height: 20 },
+        threshold: QA_TARGET_SIZE_MIN,
+      })
+      expect(bySelector.get('button#short-btn')).toMatchObject({
+        label: 'Short',
+        rect: { width: 100, height: 20 },
+        threshold: QA_TARGET_SIZE_MIN,
+      })
+      expect(bySelector.get('a#tiny-link')).toMatchObject({
+        label: 'Tiny link',
+        rect: { width: 20, height: 20 },
+        threshold: QA_TARGET_SIZE_MIN,
+      })
+      expect(bySelector.get('div#role-tiny')).toMatchObject({
+        label: 'R',
+        rect: { width: 20, height: 20 },
+        threshold: QA_TARGET_SIZE_MIN,
+      })
+      expect(bySelector.get('input#tiny-input')).toMatchObject({
+        label: 'tiny input',
+        rect: { width: 20, height: 20 },
+        threshold: QA_TARGET_SIZE_MIN,
+      })
+      expect(bySelector.get('div#tabindex-tiny')).toMatchObject({
+        label: 'T',
+        rect: { width: 20, height: 20 },
+        threshold: QA_TARGET_SIZE_MIN,
+      })
+      // Exactly-24px, 32px, inline-text links, and hidden controls are not failures.
+      for (const skipped of ['button#ok-btn', 'button#touch-btn', 'a#inline-link', 'button']) {
+        expect(bySelector.has(skipped)).toBe(false)
+      }
+    },
+  )
+
+  it(
+    'reports missing, meaningful-empty, and linked image alt issues',
+    { timeout: 60_000 },
+    async () => {
+      const result = await renderDesignQa({
+        ...browserBase(),
+        path: join(workspaceReal, 'a11y', 'alts.html'),
+        displayPath: 'a11y/alts.html',
+        viewport: 'desktop',
+        theme: 'light',
+      })
+      expect(result.ok).toBe(false)
+      expect(result.checks.counts).toEqual({
+        consoleErrors: 0,
+        pageErrors: 0,
+        brokenResources: 0,
+        imageFailures: 0,
+        overflowOffenders: 0,
+      })
+      const a11y = result.accessibility
+      expect(a11y.counts).toEqual({ contrastFailures: 0, smallTargets: 0, imageAltIssues: 4, fontIssues: 0 })
+      // Icon-only inline links measure their 60x60 image boxes, not the 17px line box.
+      expect(a11y.touchGuidance).toEqual({ minimum: 24, recommended: 44, underRecommended: 0 })
+      expect(a11y.imageAltIssues.map((issue) => [issue.kind, issue.selector])).toEqual([
+        ['missing-alt', 'img#missing-img'],
+        ['linked-image', 'img#linked-empty-img'],
+        ['linked-image', 'img#linked-noalt-img'],
+        ['empty-alt', 'img#role-img-empty'],
+      ])
+      const bySelector = new Map(a11y.imageAltIssues.map((issue) => [issue.selector, issue]))
+      expect(bySelector.get('img#missing-img')).toEqual({
+        kind: 'missing-alt',
+        selector: 'img#missing-img',
+        src: './pixel.png',
+        reason: 'image is missing the alt attribute',
+      })
+      expect(bySelector.get('img#linked-empty-img')).toMatchObject({
+        kind: 'linked-image',
+        src: './pixel.png',
+        alt: '',
+        reason: 'linked image has empty alt text and its link/button has no other accessible name',
+      })
+      expect(bySelector.get('img#linked-noalt-img')).toMatchObject({
+        kind: 'linked-image',
+        src: './pixel.png',
+        reason: 'linked image is missing alt text and its link/button has no other accessible name',
+      })
+      expect(bySelector.get('img#linked-noalt-img')?.alt).toBeUndefined()
+      expect(bySelector.get('img#role-img-empty')).toMatchObject({
+        kind: 'empty-alt',
+        src: './pixel.png',
+        alt: '',
+        reason: 'meaningful image (role="img") has empty alt text',
+      })
+      for (const allowed of [
+        'img#ok-img',
+        'img#decorative-img',
+        'img#linked-ok-img',
+        'img#linked-other-img',
+        'img#aria-hidden-img',
+        'img#hidden-img',
+      ]) {
+        expect(bySelector.has(allowed)).toBe(false)
+      }
+    },
+  )
+
+  it(
+    'reports declared font load failures and elements falling back',
+    { timeout: 60_000 },
+    async () => {
+      const result = await renderDesignQa({
+        ...browserBase(),
+        settleMs: 1_200,
+        path: join(workspaceReal, 'a11y', 'fonts.html'),
+        displayPath: 'a11y/fonts.html',
+        viewport: 'desktop',
+        theme: 'light',
+      })
+      expect(result.ok).toBe(false)
+      const a11y = result.accessibility
+      expect(a11y.counts).toEqual({ contrastFailures: 0, smallTargets: 0, imageAltIssues: 0, fontIssues: 4 })
+      const loadFailures = a11y.fontIssues.filter((issue) => issue.kind === 'load-failure')
+      const fallbacks = a11y.fontIssues.filter((issue) => issue.kind === 'fallback')
+      expect(loadFailures.map((issue) => issue.family).sort()).toEqual(['QA Missing Local', 'QA Missing Url'])
+      for (const issue of loadFailures) {
+        expect(issue).toMatchObject({
+          kind: 'load-failure',
+          status: 'error',
+          weight: 'normal',
+          style: 'normal',
+        })
+        expect(issue.selector).toBeUndefined()
+      }
+      expect(fallbacks.map((issue) => [issue.family, issue.selector])).toEqual([
+        ['QA Missing Local', 'p#font-local'],
+        ['QA Missing Url', 'p#font-url'],
+      ])
+      expect(fallbacks[0]).toMatchObject({
+        kind: 'fallback',
+        text: 'Local missing font',
+        fontFamily: '"QA Missing Local", Arial, sans-serif',
+      })
+      expect(fallbacks[1]).toMatchObject({
+        kind: 'fallback',
+        text: 'URL missing font',
+        fontFamily: '"QA Missing Url", Arial, sans-serif',
+      })
+      expect(fallbacks.some((issue) => issue.selector === 'p#font-good')).toBe(false)
+      // Only the URL @font-face adds a broken resource; the local() failure is network-free.
+      expect(result.checks.brokenResources.map((resource) => resource.url)).toEqual(['a11y/missing-font.woff2'])
+      expect(result.checks.counts.brokenResources).toBe(1)
+      expect(result.checks.pageErrors).toEqual([])
+      expect(result.checks.imageFailures).toEqual([])
     },
   )
 })

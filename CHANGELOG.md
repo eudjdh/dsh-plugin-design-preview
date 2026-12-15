@@ -1,5 +1,169 @@
 # Changelog
 
+## 0.6.0 — 2026-12-15
+
+The v0.6 iteration on the 0.5.0 review loop, built on DSH 0.3.0-rc.2:
+Tweak studio, design depth (screens/prototypes, component states, design
+tokens), mirror-first review reads, accessibility QA and a screenshot
+regression gate.
+
+### Tweak studio
+
+- The design-controls panel is now a full studio (`.dp-tweaks.dp-tweak-studio`,
+  `role="dialog"`): undo/redo history with 600 ms coalescing for slider/number/
+  hex edits (buttons plus Ctrl/⌘+Z, Shift+Ctrl/⌘+Z and Ctrl+Y; ignored in text
+  fields/selects), reset-all and per-group reset, range + number dual inputs,
+  color picker + hex input, sticky header and scrollable body, and a bottom-sheet
+  layout on narrow panes.
+- Compare section: diff against authored defaults, show-defaults preview with
+  editing paused (restored on exit/unmount), and A/B snapshots that capture and
+  restore values and the current variant.
+- JSON round-trip: exports `{v:1, design, tokens?, tweaks:{...}, screen?, state?}`
+  (pretty 2-space, download as `<stem>-tweaks.json`, copy, import file, apply
+  pasted text); accepts legacy `{version:1, design?, controls}` and compact
+  `{v:1,d,c}` payloads; unknown controls ignored, sliders clamped, selects
+  validated, colors normalized; status messages report applied/ignored counts and
+  invalid/empty JSON.
+- URL sharing: `#dp-tweak=<base64url(JSON)>` carrying only changed controls and
+  the design basename, preserving the query and other hash parameters; live
+  address-bar sync while the Link section is open; copy/clear/restore, hashchange
+  restore, `?dp-tweak=` and raw/percent-encoded fallbacks, 4096-character limit,
+  and invalid payloads ignored. The hash never leaves the browser.
+- Capture to comment: with an active draft or selected comment, the studio stores
+  current Tweak + widget state into the comment's `interaction`; locate restores
+  it; the button is disabled without a target.
+- Focus/keyboard accessibility: focus moves into the dialog, Tab is trapped, Esc
+  closes and returns focus to the trigger. The legacy `.dp-tweaks` selectors,
+  control order (first range/color/checkbox, select index 3 and last), per-group
+  `复位`, close label and inline-card compatibility are preserved.
+
+### Design depth
+
+- Screens/artboards: `data-dp-screens="switch"` plus
+  `[data-dp-screen][data-dp-screen-label]` artboards; host `ScreensNavigator`
+  (`[data-dp-screens]`, items, prev/next, `1 / 3` count, history back) is shown
+  when screens are declared. In-frame `data-dp-goto` / `a[href="#id"]` links
+  click through and push history; Review mode consumes the click as an
+  annotation pick instead of navigating.
+- Component states: `data-dp-states` + `data-dp-state` root attribute, host
+  state selector, state persistence across screens, error-state retry, and
+  captured `view.state` on comments.
+- Design tokens: CSS `--dp-token-*` and `data-dp-tokens` attribute maps plus
+  read-only Tweak-derived tokens; tokens panel (CSS/attribute/Tweak rows,
+  swatches, edit, JSON export/copy/apply/invalid/reset/refresh) updates the
+  frame's `:root` property and derived colors live; unsafe CSS values rejected;
+  edits are preview-only and never rewrite the design file.
+- Comment/pin views now carry `screen` and `state`; locate restores them and
+  returning to the preview view restores the pre-locate screen/state.
+- Aurora demo upgraded to three screens (总览 / 订单 / 分析), four states
+  (default / loading / empty / error), prototype links and history, orders-screen
+  filter, 20 editable tokens (17 CSS + 3 attribute), and the existing 21 Tweak
+  controls; the default render is QA-clean at desktop light/dark, tablet and
+  mobile. It also defers ResizeObserver chart renders to `requestAnimationFrame`
+  so narrow inline cards do not raise `ResizeObserver loop` errors.
+- Embedded `dsh-design-mockup` skill updated with the screen/state/token
+  conventions and review workflow.
+
+### Non-logging review reads (workspace mirror)
+
+- The host mirrors each design's review entry next to the design file at
+  `<designDir>/.design-preview/<basename>.review.json`
+  (`{v:1, designPath, versions, states}`) on every write (sync, thread, resolve,
+  note, presence). Writes are atomic and best-effort; the canonical store remains
+  `$DSH_HOME/cache/design-preview/reviews.json`. `DSH_DESIGN_PREVIEW_MIRROR=0`
+  disables mirror writes for fallback tests.
+- The browser reads state/version detail from the mirror through DSH's
+  workspace-files Remote (workspace-relative path resolved from the Session
+  working directory), so mount, focus/visibility, polling while a surface/draft
+  is open, version detail and sync pre-reads add **no** `design-preview` command
+  rows to the chat. Writes and `wait` remain command-backed and still append rows.
+- A missing, unreadable or malformed mirror transparently falls back to the
+  command; a later write recreates the mirror. Review comments, threads, notes
+  and presence are mirrored (no draft text or evidence).
+
+### Visual QA: accessibility
+
+- `design_preview_qa` now returns a required `value.accessibility` section:
+  WCAG AA text contrast (4.5 normal / 3.0 large; large = ≥24px or ≥18.66px
+  bold), 24×24 minimum target sizes with `touchGuidance`
+  `{minimum:24, recommended:44, underRecommended}` (informational), image alt
+  issues (missing/empty/linked-image), and font load/fallback issues. Lists are
+  capped (12/10/10/10) while `counts` holds true totals.
+- `ok` is true only when the existing structural checks pass **and** all four
+  accessibility counts are 0; tool parameters and existing checks are unchanged.
+  The text report gains Contrast/Small targets/Touch guidance/Image alt/Font
+  sections, names them in the `FAILED — ...` headline, and clean runs include
+  `Accessibility: contrast, target sizes, image alt, and fonts passed.`
+- Aurora was fixed at the source for its reported issues (faint/status/accent
+  inks, primary-button text cascade, search input height) and now passes clean
+  at desktop light/dark, tablet light and mobile light. The QA fixture trips one
+  contrast failure (`p#low-contrast` 4.48), one 20×20 target (`button#tiny-btn`),
+  one missing alt (`img#missing-alt`) and two font issues (`QA Missing`
+  load-failure + fallback).
+- Scope limit: QA scans the active rendered page only; hidden screens and
+  hover/dynamic states are skipped (covered for Aurora by interaction checks and
+  the `screens-prototype` baseline, not by contrast/target scans).
+
+### Keyboard, focus and mobile accessibility
+
+- Evidence preview is modal (`role="dialog"`, `aria-modal="true"`), focuses its
+  close control, closes on Escape and returns focus to the evidence thumbnail.
+- Review shortcuts (`C`/Escape open/close comments, `R` toggles Review) are
+  covered; single-key shortcuts are ignored while typing in a note field.
+- The inline card at 390×844 is verified for no horizontal overflow, labelled
+  dock tools, 24px minimum targets, a bottom-sheet comments surface, layered
+  Escape (exit Review, then close sheet), and a clean script-error state.
+
+### E2E, screenshot regression gate and docs
+
+- `scripts/e2e.mjs` now runs **189 checks** (0 failures), keeping the 0.4/0.5
+  coverage (the early "read logs a row" check is now the mirror-first
+  zero-state-rows assertion, with writes still verified to log rows) and adding
+  Tweak studio, design depth, mirror/non-logging reads, QA accessibility (clean
+  Aurora desktop + mobile, failing fixture), keyboard/focus/mobile a11y, and
+  screenshot regression.
+- New screenshot baselines in `scripts/e2e-baselines/` with `manifest.json`:
+  `review-first.png` (647×862), `tweak-studio.png` (647×862),
+  `screens-prototype.png` (647×862), `mobile.png` (319×442). Comparison requires
+  exact dimensions, per-channel tolerance 12 and ≤0.3% differing pixels; failures
+  write actual/baseline/diff PNGs + diff JSON under `.test-artifacts/screenshots/`.
+  `--update-baselines` (or `E2E_UPDATE_BASELINES=1`) regenerates them.
+- The test-only `e2e-tool` probe gained a `session-stats` action that reads the
+  live Session event log (`command/run` rows and args), so mirror assertions do
+  not depend on virtualized chat DOM rows. Mirror checks allow debounced
+  `presence` writes while requiring zero `state`/`versions` rows.
+- DSH 0.3 adaptations kept (import dialog/stale session reload, composer notice,
+  command rows) and added: workspace-relative path via `useSessions` working
+  directory (absolute mirror-path tolerance as safety net), clipboard permissions
+  for copy tests, and composer-targeted Escape so closing the slash menu cannot
+  close review surfaces. Existing import/QA/review fixtures remain unchanged
+  apart from the added QA a11y fixture image and assertions.
+- README.md and README.zh.md rewritten for v0.6.0: Tweak studio, design depth,
+  accessibility, workspace mirror/storage, QA accessibility and scope, screenshot
+  baselines/tolerances, keyboard/focus/mobile, DSH 0.3 adaptations, release
+  checklist and compatibility checklist; install pins `v0.6.0`.
+
+### Verification
+
+- `npx tsc --noEmit`: clean.
+- Unit suite: **370 tests across 21 files** (including Tweak studio 35, QA 67,
+  design-depth screens/prototypes/tokens/Aurora suites, design-path, review
+  mirror/sync, and the existing 0.4/0.5 suites).
+- `node scripts/check-dsh.mjs --version 0.3.0-rc.2`: compatible (typecheck +
+  370/370 tests).
+- `node scripts/e2e.mjs --port 3097 --update-baselines` then a normal compare
+  run: **189 checks, 0 failures**, four baselines matching; Aurora QA clean on
+  desktop/mobile; mirror focus/poll/older-version reads add zero state/versions
+  rows.
+- Review-sync deletion race hardened: accepted syncs keep tombstones/pending
+  overrides for ids the host still reports, so a poll racing a debounced push
+  cannot resurrect a deleted comment (regression test in review-mirror).
+- Remaining limits: QA a11y covers the active rendered screen only; screenshot
+  baselines are sensitive to Chromium/font/OS changes; prototype history and
+  screen/state/token/Tweak edits are session/preview state (not persisted or
+  written back); the workspace mirror is workspace-readable; automated a11y is a
+  regression guard rather than a full WCAG audit.
+
 ## 0.5.0 — 2026-12-15
 
 The P0/P1 review-loop iteration, built on the 0.4.0 + DSH 0.3.0-rc.2 baseline.

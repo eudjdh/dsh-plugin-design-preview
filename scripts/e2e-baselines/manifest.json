@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "generator": "scripts/e2e.mjs --update-baselines",
+  "viewport": "1440x900",
+  "states": [
+    {
+      "name": "mobile",
+      "file": "mobile.png",
+      "width": 319,
+      "height": 442,
+      "bytes": 48871,
+      "sha256": "435c7e7fe86d72b5e56252587b448529fa121e8dfc32bc878d38596736e14851",
+      "channelTolerance": 12,
+      "maxDiffRatio": 0.003
+    },
+    {
+      "name": "review-first",
+      "file": "review-first.png",
+      "width": 647,
+      "height": 862,
+      "bytes": 55735,
+      "sha256": "7e25cb11a045b667edb42c49c8d8e87e525fc401692e97899de7efc8d4e3c728",
+      "channelTolerance": 12,
+      "maxDiffRatio": 0.003
+    },
+    {
+      "name": "screens-prototype",
+      "file": "screens-prototype.png",
+      "width": 647,
+      "height": 862,
+      "bytes": 98883,
+      "sha256": "5602416044434c4d6edbd1f5f4b6b68c09dc594b982f35a2fb0d0df2c5d68287",
+      "channelTolerance": 12,
+      "maxDiffRatio": 0.003
+    },
+    {
+      "name": "tweak-studio",
+      "file": "tweak-studio.png",
+      "width": 647,
+      "height": 862,
+      "bytes": 145174,
+      "sha256": "e93b814001e900568451dcdd0c88a9d708dac7f6938b4db4d731fcfadaf7330e",
+      "channelTolerance": 12,
+      "maxDiffRatio": 0.003
+    }
+  ]
+}

@@ -142,6 +142,7 @@ export function makeDesignFence(ctx: DesignContext): (props: DesignFenceProps) =
           commentKey={commentKey}
           legacyCommentKey={commentKeyOf(absolutePath, `fence:${path}`)}
           feedbackPath={absolutePath ?? parsed.path}
+          workspacePath={parsed.path}
           scheme={scheme}
           seat="card"
           onOpenHtmlPreview={openInHtmlPreview}

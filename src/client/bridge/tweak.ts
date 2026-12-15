@@ -15,6 +15,22 @@ export interface TweakOptions {
   readonly onChange?: () => void
 }
 
+/**
+ * Descriptor posted to the host. In addition to the shared `TweakControl`
+ * shape it carries two client-only extras:
+ * - `defaultValue`: the authored initial value, used by the Tweak studio to
+ *   compare/show defaults and to reset without relying on hidden frame state;
+ * - `bindingKey`: the same stable key `capture()` uses, so the host studio can
+ *   build `CommentInteraction.controls` from descriptors and let `locate`
+ *   restore them through the existing `scroll-to` path.
+ * The protocol validator ignores unknown fields, and older consumers ignore
+ * both extras.
+ */
+export type TweakControlDescriptor = TweakControl & {
+  readonly defaultValue?: number | string | boolean
+  readonly bindingKey?: string
+}
+
 interface ControlBinding {
   readonly id: string
   readonly kind: TweakControl['kind']
@@ -172,9 +188,16 @@ class Tweak {
   /** Build the current descriptor group, or undefined when nothing is bound. */
   snapshot(): TweakGroup | undefined {
     if (this.controls.length === 0) return undefined
-    const controls = this.controls.map((binding): TweakControl => {
+    const container = this.options.container
+    const identity = stableSelector(container) ?? container.getAttribute('aria-label')?.trim() ?? ''
+    const variant = container.closest('[data-variant]')?.getAttribute('data-variant')
+    const controls = this.controls.map((binding): TweakControlDescriptor => {
       const value = binding.object[binding.property]
       const base = { id: binding.id, label: binding.label }
+      const bindingKey = JSON.stringify([
+        variant, container.localName, identity, binding.kind, binding.property, binding.reference ?? '',
+      ])
+      const extras = bindingKey.length <= 1_200 ? { bindingKey } : {}
       switch (binding.kind) {
         case 'slider':
           return {
@@ -184,25 +207,37 @@ class Tweak {
             min: binding.min ?? 0,
             max: binding.max ?? 100,
             step: binding.step ?? 1,
+            defaultValue: typeof binding.initial === 'number' && Number.isFinite(binding.initial)
+              ? binding.initial
+              : Number(binding.initial) || 0,
+            ...extras,
             ...(binding.unit === undefined ? {} : { unit: binding.unit }),
           }
         case 'toggle':
-          return { ...base, kind: 'toggle', value: Boolean(value) }
+          return { ...base, kind: 'toggle', value: Boolean(value), defaultValue: Boolean(binding.initial), ...extras }
         case 'select':
           return {
             ...base,
             kind: 'select',
             value: String(value ?? ''),
             options: binding.options ?? [],
+            defaultValue: String(binding.initial ?? ''),
+            ...extras,
           }
         default:
-          return { ...base, kind: 'color', value: String(value ?? '#000000') }
+          return {
+            ...base,
+            kind: 'color',
+            value: String(value ?? '#000000'),
+            defaultValue: String(binding.initial ?? '#000000'),
+            ...extras,
+          }
       }
     })
     return {
       id: this.id,
-      label: labelOf(this.options.container),
-      visible: isVisible(this.options.container),
+      label: labelOf(container),
+      visible: isVisible(container),
       controls,
     }
   }

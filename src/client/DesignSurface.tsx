@@ -31,6 +31,7 @@ import { useBridge } from './hooks/useBridge'
 import type { BridgePick } from './hooks/useBridge'
 import type { DesignDocument } from './hooks/useDesignDocument'
 import { useComments, useColorScheme } from './hooks/useUiState'
+import { useDesignDepth } from './hooks/useDesignDepth'
 import { useReviewSync } from './hooks/useReviewSync'
 import { setLanguage, useLanguage, useTranslate } from './i18n'
 import type { DesignContext } from './platform'
@@ -40,13 +41,15 @@ import { AgentNotesSurface } from './components/AgentNotesSurface'
 import { AnnotationDock } from './components/AnnotationDock'
 import { AnnotationOverlay } from './components/AnnotationOverlay'
 import { CommentSheet } from './components/CommentSheet'
+import { DesignTokens } from './components/DesignTokens'
 import { EvidencePreview, evidenceDocumentFor, renderableImage } from './components/EvidencePreview'
 import type { EvidenceDocument } from './components/EvidencePreview'
 import { Icon } from './components/Icon'
 import { ReviewHeader } from './components/ReviewHeader'
 import type { ReviewPanelKind, ReviewSurface } from './components/ReviewHeader'
+import { ScreensNavigator } from './components/ScreensNavigator'
 import { Toolbar } from './components/Toolbar'
-import { TweakPopover } from './components/TweakPopover'
+import { TweakStudio } from './components/TweakStudio'
 import { VersionsSurface } from './components/VersionsSurface'
 import { MAX_SHAPES, appendShape, sameView } from './annotation'
 import type { DrawTool, ShapeTool, Viewport } from './annotation'
@@ -61,6 +64,19 @@ import {
   reviewStatusOf,
 } from './review-model'
 import type { EditableReviewComment } from './review-model'
+import { commentDepthFields, depthLabels, viewDepthFields } from './screens'
+import type { DepthViewFields } from './screens'
+import type { DesignSettings } from '../shared/tokens'
+import {
+  applyTweakPayload,
+  captureTweakInteraction,
+  describeTweaks,
+  designBasename,
+  parseTweakSettings,
+  readTweakUrl,
+  urlPayloadMatchesDesign,
+} from './tweak-studio'
+import type { TweakSettingsExtras } from './tweak-studio'
 
 /** Where the surface is mounted; the card wrapper owns its own height. */
 export type DesignSurfaceSeat = 'tab' | 'card'
@@ -98,6 +114,11 @@ export interface DesignSurfaceProps {
   readonly legacyCommentKey: string
   /** File path written into the feedback message. */
   readonly feedbackPath: string
+  /**
+   * Workspace-relative design path; lets the review loop read the non-logging
+   * mirror. An absolute path is accepted as a fallback when the root is unknown.
+   */
+  readonly workspacePath?: string
   /** Theme resolved from the slot's standard `useTheme` prop; falls back to body. */
   readonly scheme?: ColorScheme
   /** Which surface is hosting the preview. */
@@ -172,10 +193,15 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
   const [versionError, setVersionError] = useState<string | null>(null)
   const [seenNoteId, setSeenNoteId] = useState<string | undefined>(undefined)
   const [watching, setWatching] = useState(false)
+  const [hashTick, setHashTick] = useState(0)
+  const [tokensOpen, setTokensOpen] = useState(false)
+  const [externalTweakEpoch, setExternalTweakEpoch] = useState(0)
   const stageRef = useRef<HTMLDivElement>(null)
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const watchTimerRef = useRef<number | null>(null)
   const knownLatestNoteRef = useRef<string | undefined>(undefined)
+  const urlAppliedRef = useRef<string | null>(null)
+  const depthFieldsRef = useRef<DepthViewFields>({})
 
   const [comments, setComments, unsaved] = useComments<EditableReviewComment>(commentKey)
   const [archivedComments] = useComments<EditableReviewComment>(props.legacyCommentKey)
@@ -183,6 +209,7 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
   const revision = document.html === null ? undefined : revisionOf(document.html)
   const reviewPath = document.absolutePath ?? (props.feedbackPath.startsWith('dsh-resource://') ? undefined : props.feedbackPath)
   const reviewEnabled = enabled && document.html !== null && reviewPath !== undefined && reviewPath.length > 0 && revision !== undefined
+  const designKey = designBasename(reviewPath ?? props.feedbackPath, designBasename(props.title, 'design'))
 
   const startWatching = useCallback((): void => {
     setWatching(true)
@@ -197,6 +224,7 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     ctx,
     sessionId,
     designPath: reviewPath,
+    workspacePath: props.workspacePath,
     revision,
     commentKey,
     comments,
@@ -277,14 +305,13 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     fit: displayedFit,
     scheme,
     ...(variant === undefined ? {} : { variant }),
+    ...depthFieldsRef.current,
   })
-  const currentView = captureView()
-  const overlayViewport: Viewport = { width: Math.max(1, currentView.width), height: Math.max(1, currentView.height) }
 
   const draftPin = draft !== null && draft.anchor === 'element' && draft.comment.selector !== VIEWPORT_SELECTOR
   const pinSignature = JSON.stringify([
-    comments.map((comment) => [comment.id, comment.selector, comment.view?.variant, comment.snapshot]),
-    draftPin && draft !== null ? [draft.comment.id, draft.comment.selector, draft.comment.view?.variant, draft.comment.snapshot] : null,
+    comments.map((comment) => [comment.id, comment.selector, comment.view?.variant, comment.view?.screen, comment.view?.state, comment.snapshot]),
+    draftPin && draft !== null ? [draft.comment.id, draft.comment.selector, draft.comment.view?.variant, draft.comment.view?.screen, draft.comment.view?.state, draft.comment.snapshot] : null,
   ])
   const pinTargets = useMemo<PinTarget[]>(() => {
     const targets: PinTarget[] = comments.map((comment) => ({
@@ -292,6 +319,7 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
       selector: comment.selector,
       snapshot: comment.snapshot,
       variant: comment.view?.variant,
+      ...commentDepthFields(comment),
     }))
     if (draft !== null && draftPin) {
       targets.push({
@@ -299,6 +327,7 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
         selector: draft.comment.selector,
         snapshot: draft.comment.snapshot,
         variant: draft.comment.view?.variant,
+        ...commentDepthFields(draft.comment),
       })
     }
     return targets
@@ -468,6 +497,8 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
       },
     },
   )
+  depthFieldsRef.current = viewDepthFields(bridge.state)
+  const depth = useDesignDepth({ state: bridge.state, send: bridge.send })
 
   useLayoutEffect(() => {
     bridge.reset()
@@ -481,6 +512,8 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     setVersionError(null)
     setVersionLoadingRevision(null)
     setActiveComment(null)
+    urlAppliedRef.current = null
+    setTokensOpen(false)
   }, [frameUrl, bridge.reset])
 
   const frameConnected = frameUrl !== null && bridge.state.connected
@@ -506,6 +539,9 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
       if (draft !== null) {
         next = { ...draft, comment: { ...draft.comment, shapes: appendShape(draft.comment.shapes, shape, MAX_SHAPES) } }
       } else {
+        // Shape-first drafts record the live Tweak/widget state at draw time so
+        // a later locate restores the look the comment was drawn against.
+        const interaction = captureTweakInteraction(bridge.state.tweaks, readWidgetState(commentKey))
         next = {
           comment: {
             id: newCommentId(),
@@ -517,6 +553,7 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
             view: captureView(bridge.state.variant?.name),
             anchorKind: 'viewport',
             shapes: [shape],
+            ...(interaction === undefined ? {} : { interaction }),
           },
           anchor: 'viewport',
         }
@@ -527,7 +564,7 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
       setManualExport(null)
       setReselect(null)
     },
-    [draft, bridge.state.variant, t],
+    [draft, bridge.state.variant, bridge.state.tweaks, commentKey, t],
   )
 
   const undoShape = useCallback((): void => {
@@ -545,6 +582,35 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
   const updateDraftNote = useCallback((note: string): void => {
     setDraft((current) => (current === null ? current : { ...current, comment: { ...current.comment, note } }))
   }, [])
+
+  /**
+   * Capture the live Tweak/widget state into the active draft or comment. The
+   * binding keys come from the descriptor extras, so the existing locate
+   * (`scroll-to`) path restores the values without a new frame message.
+   */
+  const captureCurrentTweaks = useCallback((): void => {
+    const interaction = captureTweakInteraction(bridge.state.tweaks, readWidgetState(commentKey))
+    if (interaction === undefined) {
+      setToast({ text: t('tweaks.nothingToCapture'), tone: 'error' })
+      return
+    }
+    if (draft !== null) {
+      setDraft({ ...draft, comment: { ...draft.comment, interaction } })
+      setToast({ text: t('tweaks.capturedTo', { target: t('tweaks.captureDraft') }), tone: 'info' })
+      return
+    }
+    const target = activeComment === null ? undefined : comments.find((comment) => comment.id === activeComment)
+    if (target === undefined) {
+      setToast({ text: t('tweaks.captureMissingTarget'), tone: 'error' })
+      return
+    }
+    const index = comments.findIndex((comment) => comment.id === target.id)
+    setComments((previous) => previous.map((comment) => (comment.id === target.id ? { ...comment, interaction } : comment)))
+    setToast({
+      text: t('tweaks.capturedTo', { target: t('tweaks.captureComment', { number: index + 1 }) }),
+      tone: 'info',
+    })
+  }, [activeComment, bridge.state.tweaks, commentKey, comments, draft, setComments, t])
 
   const locate = (id: string): void => {
     const target = draft !== null && draft.comment.id === id ? draft.comment : comments.find((comment) => comment.id === id)
@@ -566,6 +632,53 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     }
     setLocateRequest(null)
   }, [locateRequest, frameConnected, bridge.send, comments])
+
+  // Shared Tweak links are encoded in the URL hash (#dp-tweak=...). Apply them
+  // once the frame has posted its Tweak descriptors, again after a frame reload
+  // and whenever the hash changes (e.g. the user pastes a shared link).
+  useEffect(() => {
+    const onUrlChange = (): void => setHashTick((value) => value + 1)
+    window.addEventListener('hashchange', onUrlChange)
+    window.addEventListener('dp-tweak-url', onUrlChange)
+    return () => {
+      window.removeEventListener('hashchange', onUrlChange)
+      window.removeEventListener('dp-tweak-url', onUrlChange)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!frameConnected || bridge.state.tweaks.length === 0) return
+    const read = readTweakUrl(window.location.href)
+    if (read === null) {
+      urlAppliedRef.current = null
+      return
+    }
+    if (!urlPayloadMatchesDesign(read.payload, designKey)) return
+    if (urlAppliedRef.current === read.raw) return
+    const descriptors = describeTweaks(bridge.state.tweaks)
+    const result = applyTweakPayload(descriptors, read.payload)
+    if (result.applied === 0) {
+      urlAppliedRef.current = read.raw
+      return
+    }
+    urlAppliedRef.current = read.raw
+    setExternalTweakEpoch((value) => value + 1)
+    // Send every accepted value rather than only `updates`: the descriptor
+    // snapshot can lag a just-reset frame by one echo, and a shared link must
+    // win regardless.
+    for (const [controlId, value] of Object.entries(result.values)) {
+      const descriptor = descriptors.byId.get(controlId)
+      if (descriptor === undefined) continue
+      bridge.send({
+        v: PROTOCOL_VERSION,
+        type: 'tweak-set',
+        groupId: descriptor.groupId,
+        controlId,
+        value,
+      })
+    }
+    setToast({ text: t('tweaks.urlRestored', { count: result.applied }), tone: 'info' })
+  }, [bridge.state.tweaks, bridge.send, designKey, frameConnected, hashTick, t])
 
   const returnToPreview = (): void => {
     if (draft !== null) commitDraft()
@@ -681,12 +794,17 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
       closeComments()
       return
     }
+    if (panel === 'tweaks' && draft !== null) {
+      // Keep the in-progress draft visible after capturing Tweak state into it.
+      setPanel('comments')
+      return
+    }
     setPanel(null)
     setViewRevision(null)
     setVersionError(null)
     setVersionLoadingRevision(null)
     setManualExport(null)
-  }, [closeComments, panel])
+  }, [closeComments, draft, panel])
 
   const openSurface = useCallback(
     (surface: ReviewSurface): void => {
@@ -709,13 +827,64 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
 
   const toggleTweaks = useCallback((): void => {
     if (panel === 'tweaks') {
-      setPanel(null)
+      setPanel(draft !== null ? 'comments' : null)
       return
     }
-    if (draft !== null) commitDraft()
+    setTokensOpen(false)
     setManualExport(null)
     setPanel('tweaks')
-  }, [commitDraft, draft, panel])
+  }, [draft, panel])
+
+  /** Apply tokens/screen/state carried by a shared settings JSON imported in the tokens panel. */
+  const handleDepthSettingsImport = useCallback(
+    (settings: DesignSettings): void => {
+      if (settings.screen !== undefined) depth.showScreen(settings.screen)
+      if (settings.state !== undefined) depth.setState(settings.state)
+      if (settings.tokens !== undefined) {
+        const entries = Object.entries(settings.tokens).map(([id, value]) => ({ id, value }))
+        if (entries.length > 0) depth.applyTokens(entries)
+      }
+      const payload = parseTweakSettings(settings)
+      if (payload !== null) {
+        const result = applyTweakPayload(describeTweaks(bridge.state.tweaks), payload)
+        for (const update of result.updates) {
+          bridge.send({
+            v: PROTOCOL_VERSION,
+            type: 'tweak-set',
+            groupId: update.groupId,
+            controlId: update.controlId,
+            value: update.value,
+          })
+        }
+        if (result.applied > 0) {
+          setToast({ text: t('tweaks.settingsImported', { count: result.applied }), tone: 'info' })
+        }
+      }
+    },
+    [bridge, depth, t],
+  )
+
+  /** Apply tokens/screen/state carried by a shared settings JSON imported in the Tweak studio. */
+  const handleTweakSettingsImport = useCallback(
+    (extras: TweakSettingsExtras): void => {
+      if (extras.screen !== undefined) depth.showScreen(extras.screen)
+      if (extras.state !== undefined) depth.setState(extras.state)
+      if (extras.tokens !== undefined) {
+        const entries = Object.entries(extras.tokens).map(([id, value]) => ({ id, value }))
+        if (entries.length > 0) depth.applyTokens(entries)
+      }
+    },
+    [depth],
+  )
+
+  const toggleTokens = useCallback((): void => {
+    if (tokensOpen) {
+      setTokensOpen(false)
+      return
+    }
+    if (panel === 'tweaks') setPanel(draft !== null ? 'comments' : null)
+    setTokensOpen(true)
+  }, [draft, panel, tokensOpen])
 
   const handleReopenInVersion = useCallback(
     async (commentId: string): Promise<boolean> => {
@@ -806,6 +975,9 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     const onKeyDown = (event: KeyboardEvent): void => {
       const action = shortcutAction(event)
       if (action === null) return
+      // The Tweak studio owns its own keys (undo/redo, Escape, focus trap);
+      // only Escape falls through when focus is outside the studio.
+      if ((panel === 'tweaks' || tokensOpen) && action !== 'escape') return
       if (action === 'escape') {
         event.preventDefault()
         if (tool !== 'point') {
@@ -815,6 +987,10 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
         if (reselect !== null) {
           setReselect(null)
           props.onAnnotate(false)
+          return
+        }
+        if (tokensOpen) {
+          setTokensOpen(false)
           return
         }
         if (props.annotate) {
@@ -868,10 +1044,12 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [closePanel, frameConnected, handleMode, openScreenshot, openSurface, panel, props, reselect, tool])
+  }, [closePanel, frameConnected, handleMode, openScreenshot, openSurface, panel, props, reselect, tokensOpen, tool])
 
   const variant: VariantState | null = bridge.state.variant
   const visibleTweaks = bridge.state.tweaks.filter((group) => group.visible).length
+  const currentView = captureView()
+  const overlayViewport: Viewport = { width: Math.max(1, currentView.width), height: Math.max(1, currentView.height) }
   const locatedTarget = reviewView !== null && activeComment !== null
     ? comments.find((comment) => comment.id === activeComment)
     : undefined
@@ -892,7 +1070,7 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
   const overlayTool: DrawTool | null = props.annotate && frameConnected && tool !== 'point' ? tool : null
   // The Tweak popover occupies the same bottom-right area; hide the dock so
   // the two never overlap.
-  const showDock = props.annotate && frameConnected && panel !== 'tweaks'
+  const showDock = props.annotate && frameConnected && panel !== 'tweaks' && !tokensOpen
   const draftCount = draft !== null ? 1 : 0
   const evidenceDoc = useMemo<EvidenceDocument | null>(
     () => (evidenceTarget === null ? null : evidenceDocumentFor(evidenceTarget, { t, title: props.title, scheme })),
@@ -916,6 +1094,25 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
   const versionLoading = viewRevision !== null && versionState === null && versionLoadingRevision === viewRevision
   const commentBadge = comments.length + draftCount
   const sendableCount = comments.filter((comment) => comment.resolved !== true).length + (draftMeaningful(draft) ? 1 : 0)
+  const captureTargetLabel = draft !== null
+    ? t('tweaks.captureDraft')
+    : activeComment !== null
+      ? (() => {
+          const index = comments.findIndex((comment) => comment.id === activeComment)
+          return index >= 0 ? t('tweaks.captureComment', { number: index + 1 }) : null
+        })()
+      : null
+  const tweakExtraSettings = useMemo<TweakSettingsExtras>(() => {
+    const tokens: Record<string, string> = {}
+    for (const token of bridge.state.tokens) {
+      if (token.source === 'tweak') continue
+      tokens[token.id] = String(token.value)
+    }
+    return {
+      ...(Object.keys(tokens).length > 0 ? { tokens } : {}),
+      ...depth.viewFields(),
+    }
+  }, [bridge.state.tokens, depth])
 
   const placeholder = ((): ReactElement | null => {
     if (!enabled) {
@@ -1034,6 +1231,31 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
         onLanguage={(next: Language) => setLanguage(next)}
         onReload={document.reload}
       />
+
+      {frameConnected && depth.hasDepth ? (
+        <div className="dp-depth" data-dp-depth="">
+          <ScreensNavigator
+            screens={depth.screens}
+            states={depth.states}
+            language={language}
+            onShow={depth.showScreen}
+            onBack={depth.back}
+            onState={depth.setState}
+          />
+          {depth.tokens.length > 0 ? (
+            <button
+              type="button"
+              className="dp-secondary dp-depth-tokens"
+              data-dp-action="tokens"
+              aria-expanded={tokensOpen}
+              aria-haspopup="dialog"
+              onClick={toggleTokens}
+            >
+              {depthLabels(language).tokens}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {reviewing ? (
         <div className="dp-banner">
@@ -1269,14 +1491,37 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
       ) : null}
 
       {panel === 'tweaks' && frameConnected ? (
-        <TweakPopover
+        <TweakStudio
           t={t}
           groups={bridge.state.tweaks}
+          designKey={designKey}
+          variant={bridge.state.variant}
+          captureTarget={captureTargetLabel}
+          resetKey={`${frameUrl ?? commentKey}`}
+          externalEpoch={externalTweakEpoch}
+          extraSettings={tweakExtraSettings}
+          onImportSettings={handleTweakSettingsImport}
+          onSelectVariant={depth.selectVariant}
           onSet={(groupId, controlId, value) =>
             bridge.send({ v: PROTOCOL_VERSION, type: 'tweak-set', groupId, controlId, value })
           }
           onReset={(groupId) => bridge.send({ v: PROTOCOL_VERSION, type: 'tweak-reset', groupId })}
-          onClose={() => setPanel(null)}
+          onCapture={captureCurrentTweaks}
+          onClose={closePanel}
+          onToast={(text, tone) => setToast({ text, tone: tone ?? 'info' })}
+        />
+      ) : null}
+
+      {tokensOpen && frameConnected ? (
+        <DesignTokens
+          tokens={depth.tokens}
+          language={language}
+          onSet={depth.setToken}
+          onApply={depth.applyTokens}
+          onReset={depth.resetTokens}
+          onRefresh={depth.refresh}
+          onClose={() => setTokensOpen(false)}
+          onImportSettings={handleDepthSettingsImport}
         />
       ) : null}
 

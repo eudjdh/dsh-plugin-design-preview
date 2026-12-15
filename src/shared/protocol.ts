@@ -10,10 +10,14 @@ import type {
   ColorScheme,
   CommentInteraction,
   DesignComment,
+  DesignScreen,
+  DesignToken,
   ElementSnapshot,
   FrameCapabilities,
   Language,
   Rect,
+  ScreensLayout,
+  TokenValue,
   TweakGroup,
   VariantState,
   WidgetState,
@@ -22,6 +26,13 @@ import { MAX_CAPTURED_CONTROLS, MAX_WIDGET_STATE_LENGTH } from './constants.ts'
 
 export const PROTOCOL_VERSION = 1 as const
 
+/** Protocol bounds for the design-depth payloads. */
+export const MAX_SCREENS = 64
+export const MAX_SCREEN_HISTORY = 64
+export const MAX_STATES = 32
+export const MAX_TOKENS = 256
+export const MAX_TOKEN_APPLY = 128
+
 /** Sender used by the frame side. */
 export type PostFrame = (message: FrameMessage) => void
 
@@ -29,10 +40,30 @@ export type FrameMessage =
   /** First contact; the host answers with a MessagePort. */
   | { v: 1; type: 'hello' }
   | { v: 1; type: 'ready'; capabilities: FrameCapabilities }
-  | { v: 1; type: 'pick'; selector: string; snapshot: ElementSnapshot; rect: Rect; variant?: string; interaction?: CommentInteraction }
+  | {
+      v: 1
+      type: 'pick'
+      selector: string
+      snapshot: ElementSnapshot
+      rect: Rect
+      variant?: string
+      interaction?: CommentInteraction
+      screen?: string
+      state?: string
+    }
   | { v: 1; type: 'escape' }
   | { v: 1; type: 'tweaks'; groups: readonly TweakGroup[] }
   | { v: 1; type: 'variant'; variant: VariantState }
+  | {
+      v: 1
+      type: 'screens'
+      layout: ScreensLayout
+      screens: readonly DesignScreen[]
+      active: string | null
+      history: readonly string[]
+    }
+  | { v: 1; type: 'states'; states: readonly string[]; active: string }
+  | { v: 1; type: 'tokens'; tokens: readonly DesignToken[] }
   | { v: 1; type: 'relative-assets'; count: number; samples: readonly string[] }
   | { v: 1; type: 'error'; message: string }
   | { v: 1; type: 'follow-up'; prompt: string }
@@ -49,6 +80,22 @@ export type HostMessage =
   | { v: 1; type: 'flash'; selector: string }
   | { v: 1; type: 'tweak-set'; groupId: string; controlId: string; value: number | string | boolean }
   | { v: 1; type: 'tweak-reset'; groupId: string }
+  /** Switch to a carousel variant (side-by-side compare); the frame answers with `variant`. */
+  | { v: 1; type: 'variant-select'; variant: string }
+  /** Show one declared screen/artboard; pushes prototype history. */
+  | { v: 1; type: 'screen-show'; screen: string }
+  /** Pop the prototype history and show the previous screen. */
+  | { v: 1; type: 'screen-back' }
+  /** Switch the design component state (`data-dp-state` on the state root). */
+  | { v: 1; type: 'state-set'; state: string }
+  /** Override one design token (`--dp-token-*` custom property or Tweak token). */
+  | { v: 1; type: 'token-set'; id: string; value: string }
+  /** Apply several token overrides at once (tokens JSON import). */
+  | { v: 1; type: 'tokens-apply'; tokens: readonly TokenValue[] }
+  /** Clear one token override (`id`) or every override (omitted `id`). */
+  | { v: 1; type: 'token-reset'; id?: string }
+  /** Re-collect and repost tokens/screens/states after external DOM changes. */
+  | { v: 1; type: 'tokens-request' }
   | { v: 1; type: 'language'; language: Language }
 
 export interface InitMessage {
@@ -66,6 +113,10 @@ export interface PinTarget {
   readonly selector: string
   readonly snapshot?: ElementSnapshot
   readonly variant?: string
+  /** Screen the comment was written on; locating switches back to it. */
+  readonly screen?: string
+  /** Component state the comment was written in; locating restores it. */
+  readonly state?: string
 }
 
 const MAX_TEXT = 200_000
@@ -85,8 +136,57 @@ function isPinTarget(value: unknown): value is PinTarget {
     isString(value['id'], 200) &&
     isString(value['selector'], 4_000) &&
     (value['snapshot'] === undefined || isSnapshot(value['snapshot'])) &&
-    (value['variant'] === undefined || isString(value['variant'], 200))
+    (value['variant'] === undefined || isString(value['variant'], 200)) &&
+    (value['screen'] === undefined || isString(value['screen'], 120)) &&
+    (value['state'] === undefined || isString(value['state'], 64))
   )
+}
+
+const TOKEN_KINDS = new Set(['color', 'length', 'font', 'shadow', 'value', 'toggle', 'select'])
+const TOKEN_SOURCES = new Set(['css', 'attribute', 'tweak'])
+
+function isTokenId(value: unknown): value is string {
+  return (
+    isString(value, 160) &&
+    (/^--(?=.*[A-Za-z0-9])[A-Za-z0-9_-]+$/.test(value) || /^tweak\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value))
+  )
+}
+
+/** Reject values that could break out of the bridge's managed `:root` style rule. */
+function isTokenValue(value: unknown): value is string {
+  return isString(value, 400) && !/[;{}\n\r]|<\/style/i.test(value)
+}
+
+function isDesignScreen(value: unknown): value is DesignScreen {
+  return (
+    isRecord(value) &&
+    isString(value['id'], 120) &&
+    value['id'].length > 0 &&
+    isString(value['label'], 200) &&
+    Number.isInteger(value['index']) &&
+    (value['index'] as number) >= 0
+  )
+}
+
+function isDesignToken(value: unknown): value is DesignToken {
+  return (
+    isRecord(value) &&
+    isTokenId(value['id']) &&
+    isString(value['label'], 200) &&
+    (isFiniteNumber(value['value']) || isString(value['value'], 400) || typeof value['value'] === 'boolean') &&
+    typeof value['kind'] === 'string' &&
+    TOKEN_KINDS.has(value['kind']) &&
+    typeof value['source'] === 'string' &&
+    TOKEN_SOURCES.has(value['source']) &&
+    (value['group'] === undefined || isString(value['group'], 120)) &&
+    (value['var'] === undefined || isString(value['var'], 160)) &&
+    (value['resolved'] === undefined || isString(value['resolved'], 400)) &&
+    (value['unit'] === undefined || isString(value['unit'], 24))
+  )
+}
+
+function isScreensLayout(value: unknown): value is ScreensLayout {
+  return value === 'switch' || value === 'scroll'
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -189,7 +289,10 @@ export function isFrameMessage(value: unknown): value is FrameMessage {
       return (
         isRecord(capabilities) &&
         typeof capabilities['tweaks'] === 'boolean' &&
-        typeof capabilities['carousel'] === 'boolean'
+        typeof capabilities['carousel'] === 'boolean' &&
+        (capabilities['screens'] === undefined || typeof capabilities['screens'] === 'boolean') &&
+        (capabilities['tokens'] === undefined || typeof capabilities['tokens'] === 'boolean') &&
+        (capabilities['states'] === undefined || typeof capabilities['states'] === 'boolean')
       )
     }
     case 'pick':
@@ -198,7 +301,9 @@ export function isFrameMessage(value: unknown): value is FrameMessage {
         isSnapshot(value['snapshot']) &&
         isRect(value['rect']) &&
         (value['variant'] === undefined || isString(value['variant'], 200)) &&
-        (value['interaction'] === undefined || isCommentInteraction(value['interaction']))
+        (value['interaction'] === undefined || isCommentInteraction(value['interaction'])) &&
+        (value['screen'] === undefined || isString(value['screen'], 120)) &&
+        (value['state'] === undefined || isString(value['state'], 64))
       )
     case 'escape':
       return true
@@ -225,7 +330,44 @@ export function isFrameMessage(value: unknown): value is FrameMessage {
         isRecord(variant) &&
         Number.isInteger(variant['count']) &&
         Number.isInteger(variant['index']) &&
-        isString(variant['name'], 200)
+        isString(variant['name'], 200) &&
+        (variant['names'] === undefined ||
+          (Array.isArray(variant['names']) &&
+            variant['names'].length <= MAX_SCREENS &&
+            variant['names'].every((name) => isString(name, 200))))
+      )
+    }
+    case 'screens': {
+      const screens = value['screens']
+      const history = value['history']
+      return (
+        isScreensLayout(value['layout']) &&
+        Array.isArray(screens) &&
+        screens.length <= MAX_SCREENS &&
+        screens.every(isDesignScreen) &&
+        (value['active'] === null || isString(value['active'], 120)) &&
+        Array.isArray(history) &&
+        history.length <= MAX_SCREEN_HISTORY &&
+        history.every((item) => isString(item, 120))
+      )
+    }
+    case 'states': {
+      const states = value['states']
+      return (
+        Array.isArray(states) &&
+        states.length <= MAX_STATES &&
+        states.every((item) => isString(item, 64) && item.length > 0) &&
+        isString(value['active'], 64) &&
+        value['active'].length > 0 &&
+        states.includes(value['active'])
+      )
+    }
+    case 'tokens': {
+      const tokens = value['tokens']
+      return (
+        Array.isArray(tokens) &&
+        tokens.length <= MAX_TOKENS &&
+        tokens.every(isDesignToken)
       )
     }
     case 'relative-assets': {
@@ -300,6 +442,28 @@ export function isHostMessage(value: unknown): value is HostMessage {
     }
     case 'tweak-reset':
       return isString(value['groupId'], 120)
+    case 'variant-select':
+      return isString(value['variant'], 200) && value['variant'].length > 0
+    case 'screen-show':
+      return isString(value['screen'], 120) && value['screen'].length > 0
+    case 'screen-back':
+      return true
+    case 'state-set':
+      return isString(value['state'], 64) && value['state'].length > 0
+    case 'token-set':
+      return isTokenId(value['id']) && isTokenValue(value['value'])
+    case 'tokens-apply': {
+      const tokens = value['tokens']
+      return (
+        Array.isArray(tokens) &&
+        tokens.length <= MAX_TOKEN_APPLY &&
+        tokens.every((token) => isRecord(token) && isTokenId(token['id']) && isTokenValue(token['value']))
+      )
+    }
+    case 'token-reset':
+      return value['id'] === undefined || isTokenId(value['id'])
+    case 'tokens-request':
+      return true
     case 'language':
       return value['language'] === 'zh' || value['language'] === 'en'
     default:

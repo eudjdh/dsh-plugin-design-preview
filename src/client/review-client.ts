@@ -17,11 +17,72 @@ import type {
 } from '../shared/review.ts'
 import type { DesignContext } from './platform.ts'
 import type { CommandsRemote } from './platform.ts'
+import { workspaceFilesOf } from './platform.ts'
 
 export interface ReviewTransport {
   readonly available: boolean
   /** Send one protocol request; never throws (failures become `{ ok: false }`). */
   request(request: ReviewRequest, signal?: AbortSignal): Promise<ReviewResponse>
+}
+
+export interface ReviewTransportOptions {
+  /**
+   * Workspace-relative design path. When set, state/version reads try the
+   * workspace mirror first (`<designDir>/.design-preview/<name>.review.json`)
+   * over workspaceFiles, so polling never logs a chat command row.
+   */
+  readonly workspacePath?: string
+}
+
+/**
+ * Path of the design's review mirror. Accepts a workspace-relative path
+ * (preferred: the mirror is still workspace-visible through the tab) or an
+ * absolute design path (safety net: readBytes accepts absolute paths and the
+ * host writes the mirror next to the absolute design key).
+ */
+export function reviewMirrorPath(workspacePath: string): string | undefined {
+  if (workspacePath.startsWith('dsh-resource://')) return undefined
+  const absolute = workspacePath.startsWith('/')
+  const normalized = workspacePath.replace(/\\/g, '/')
+  const relative = absolute ? normalized.replace(/^\/+/, '') : normalized.replace(/^\.\//, '')
+  if (!relative) return undefined
+  const index = relative.lastIndexOf('/')
+  const dir = index >= 0 ? relative.slice(0, index) : ''
+  const base = index >= 0 ? relative.slice(index + 1) : relative
+  return `${absolute ? '/' : ''}${dir ? `${dir}/` : ''}.design-preview/${base}.review.json`
+}
+
+/**
+ * Decode the host-written mirror (`{ v, designPath, versions, states }`).
+ * Missing revisions fall back to the newest real one; a malformed mirror is
+ * reported as `{ ok: false }` so the transport can use the command instead.
+ */
+export function parseReviewMirror(text: string, revision?: string): ReviewResponse {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return { ok: false, error: 'invalid review mirror' }
+  }
+  if (!isRecord(parsed) || parsed['v'] !== 1 || !isRecord(parsed['states'])) {
+    return { ok: false, error: 'invalid review mirror' }
+  }
+  const versions = Array.isArray(parsed['versions']) && parsed['versions'].every(isReviewVersion)
+    ? (parsed['versions'] as ReviewVersion[])
+    : []
+  const states = parsed['states']
+  const pick = (key: string | undefined): ReviewState | undefined => {
+    if (key === undefined || !isRecord(states[key]) || !isReviewState(states[key])) return undefined
+    return { ...(states[key] as ReviewState), versions }
+  }
+  let state = revision !== undefined ? pick(revision) : undefined
+  if (state === undefined) {
+    const latest = [...versions].sort((a, b) => b.version - a.version)[0]
+    state = pick(latest?.revision)
+  }
+  if (state === undefined) state = pick(Object.keys(states).filter((key) => key !== 'current').at(-1))
+  if (state === undefined) return { ok: false, error: 'review mirror has no state' }
+  return { ok: true, state, versions }
 }
 
 /** The exact command line the host handler parses. */
@@ -110,12 +171,41 @@ export function parseReviewResponseText(text: string | undefined, kind: 'success
  * Build the command-backed transport for a session, or undefined when the
  * profile has no callable commands service (the UI then stays local-only).
  */
-export function createReviewTransport(ctx: DesignContext, sessionId: string): ReviewTransport | undefined {
+export function createReviewTransport(
+  ctx: DesignContext,
+  sessionId: string,
+  options: ReviewTransportOptions = {},
+): ReviewTransport | undefined {
   const commands = commandsOf(ctx)
   if (!commands || typeof commands.execute !== 'function') return undefined
+  const mirrorPath = options.workspacePath ? reviewMirrorPath(options.workspacePath) : undefined
+  const readMirror = async (
+    request: Extract<ReviewRequest, { action: 'state' | 'versions' }>,
+    signal?: AbortSignal,
+  ): Promise<ReviewResponse | undefined> => {
+    if (mirrorPath === undefined) return undefined
+    const files = workspaceFilesOf(ctx)
+    if (!files || typeof files.readBytes !== 'function') return undefined
+    try {
+      const result = await files.readBytes(sessionId, mirrorPath, {}, signal ?? new AbortController().signal)
+      if (!result.ok) return undefined
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(result.value.data)
+      if (request.action === 'versions') {
+        const parsed = parseReviewMirror(text)
+        return parsed.ok ? { ok: true, versions: parsed.versions ?? [] } : undefined
+      }
+      return parseReviewMirror(text, request.revision)
+    } catch {
+      return undefined
+    }
+  }
   return {
     available: true,
     async request(request, signal) {
+      if (request.action === 'state' || request.action === 'versions') {
+        const mirrored = await readMirror(request, signal)
+        if (mirrored !== undefined && mirrored.ok) return mirrored
+      }
       try {
         const result = await commands.execute(sessionId, reviewCommandLine(request), [], signal)
         if (!result.ok) {

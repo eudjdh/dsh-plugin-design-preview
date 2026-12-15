@@ -14,7 +14,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type {
   AgentReviewAction,
   ReviewAgentNote,
@@ -55,6 +55,12 @@ function dshHome(): string {
 
 function storePath(): string {
   return join(dshHome(), 'cache', 'design-preview', 'reviews.json')
+}
+
+/** Where the browser-readable review mirror lives: next to the design. */
+export function reviewMirrorPath(designPath: string): string {
+  const normalized = normalizePath(designPath)
+  return join(dirname(normalized), '.design-preview', `${basename(normalized)}.review.json`)
 }
 
 function normalizePath(path: string): string {
@@ -145,6 +151,29 @@ export class ReviewStore {
     }
   }
 
+  /**
+   * Best-effort workspace mirror next to the design. The browser reads this
+   * file over workspaceFiles instead of polling the `design-preview` command,
+   * so agent notes/resolutions arrive without chat command rows. The canonical
+   * store remains the DSH-home JSON; a failed mirror never fails an operation.
+   */
+  private mirror(designKey: string): void {
+    if (process.env.DSH_DESIGN_PREVIEW_MIRROR === '0') return
+    if (!designKey.startsWith('/')) return
+    const entry = this.load().designs[designKey]
+    if (!entry) return
+    try {
+      const target = reviewMirrorPath(designKey)
+      mkdirSync(dirname(target), { recursive: true })
+      const temporary = `${target}.${process.pid}.tmp`
+      const payload = { v: 1, designPath: designKey, versions: entry.versions, states: entry.states }
+      writeFileSync(temporary, `${JSON.stringify(payload)}\n`, 'utf8')
+      renameSync(temporary, target)
+    } catch {
+      // The workspace mirror is best-effort; the cache and command remain canonical.
+    }
+  }
+
   private design(designPath: string): StoredDesign {
     const file = this.load()
     const key = this.resolveDesignKey(designPath)
@@ -205,6 +234,7 @@ export class ReviewStore {
       design.versions.push(versionOf(state))
       design.versions = design.versions.slice(-MAX_VERSION_HISTORY)
       this.persist()
+      this.mirror(designPath)
     }
     return { ...state, versions: design.versions }
   }
@@ -219,6 +249,7 @@ export class ReviewStore {
     else design.versions.push(version)
     design.versions = design.versions.slice(-MAX_VERSION_HISTORY)
     this.persist()
+    this.mirror(state.designPath)
     return { ...next, versions: design.versions }
   }
 

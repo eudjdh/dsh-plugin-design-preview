@@ -9,6 +9,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { commentKeyOf, parseFileAddress, revisionOf } from '../shared/address'
 import { DesignSurface } from './DesignSurface'
+import { sessionWorkspaceRoot, workspaceRelativePath } from './design-path'
 import { useDesignDocument } from './hooks/useDesignDocument'
 import { useColorScheme, useDeveloperTools } from './hooks/useUiState'
 import type { DesignContext } from './platform'
@@ -29,6 +30,11 @@ export function makeDesignTab(ctx: DesignContext): (props: DesignTabProps) => Re
     const enabled = useDeveloperTools(ctx)
     const domScheme = useColorScheme()
     const scheme = props.useTheme?.((snapshot) => snapshot.active.colorScheme) ?? domScheme
+    // The tab address carries the absolute path; the review mirror is read
+    // relative to the Session's workspace root. `useSessions` is a standard
+    // slot prop, so the root is available without adding a DSH import.
+    const useSessions = props.useSessions
+    const workspaceRoot = useSessions === undefined ? undefined : useSessions((state) => sessionWorkspaceRoot(state, sessionId))
     const [annotate, setAnnotate] = useState(false)
 
     const appliedVersion = useRef<string | undefined>(undefined)
@@ -45,6 +51,8 @@ export function makeDesignTab(ctx: DesignContext): (props: DesignTabProps) => Re
     const commentKey = commentKeyOf(absolutePath, tab.contentId, revision)
     const legacyCommentKey = commentKeyOf(absolutePath, tab.contentId)
     const updateAvailable = suspended && version !== appliedVersion.current
+    const rawWorkspacePath = file?.path ?? parseFileAddress(tab.contentId)?.path
+    const workspacePath = workspaceRelativePath(rawWorkspacePath, workspaceRoot)
 
     const bindRefresh = useCallback(
       (reload: () => void) => tab.actions.bindCommands({ refresh: reload }),
@@ -68,6 +76,7 @@ export function makeDesignTab(ctx: DesignContext): (props: DesignTabProps) => Re
         commentKey={commentKey}
         legacyCommentKey={legacyCommentKey}
         feedbackPath={document.absolutePath ?? file?.path ?? tab.contentId}
+        workspacePath={workspacePath}
         scheme={scheme}
         seat="tab"
         bindRefresh={bindRefresh}

@@ -254,6 +254,96 @@ export interface QaChecks {
   readonly counts: QaCheckCounts
 }
 
+// ---- Accessibility report --------------------------------------------------
+
+export type QaImageAltIssueKind = 'missing-alt' | 'empty-alt' | 'linked-image'
+export type QaFontIssueKind = 'load-failure' | 'fallback'
+export type QaFontIssueStatus = 'error' | 'loading' | 'unloaded'
+
+/** One WCAG AA text-contrast failure (effective colors after compositing). */
+export interface QaContrastFailure {
+  readonly selector: string
+  readonly text: string
+  /** Effective foreground color as `#rrggbb`. */
+  readonly fg: string
+  /** Effective background color as `#rrggbb`. */
+  readonly bg: string
+  /** Contrast ratio, rounded to two decimals. */
+  readonly ratio: number
+  /** Computed font size in CSS pixels. */
+  readonly size: number
+  /** Required AA ratio: 4.5 normal, 3.0 large. */
+  readonly required: number
+  /** Whether the large-text threshold applied. */
+  readonly large: boolean
+  readonly fontWeight: number
+}
+
+export interface QaRect {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+/** One interactive target below the 24x24 CSS-pixel minimum (WCAG 2.5.8). */
+export interface QaTargetSizeIssue {
+  readonly selector: string
+  readonly label?: string
+  readonly rect: QaRect
+  /** Minimum target side in CSS pixels (24). */
+  readonly threshold: number
+}
+
+/** One image alt-text issue. */
+export interface QaImageAltIssue {
+  readonly kind: QaImageAltIssueKind
+  readonly selector: string
+  readonly src: string
+  /** Raw `alt` attribute when present (may be empty). */
+  readonly alt?: string
+  readonly reason: string
+}
+
+/** One font load failure or element falling back from a declared font. */
+export interface QaFontIssue {
+  readonly kind: QaFontIssueKind
+  readonly family: string
+  /** Element using the font (fallback issues only). */
+  readonly selector?: string
+  readonly text?: string
+  /** Computed `font-family` list on the fallback element. */
+  readonly fontFamily?: string
+  readonly status?: QaFontIssueStatus
+  readonly weight?: string
+  readonly style?: string
+}
+
+/** Separate 44px touch-target guidance, reported without failing the build. */
+export interface QaTouchGuidance {
+  readonly minimum: number
+  readonly recommended: number
+  /** Visible interactive targets whose smaller side is below `recommended`. */
+  readonly underRecommended: number
+}
+
+export interface QaAccessibilityCounts {
+  readonly contrastFailures: number
+  readonly smallTargets: number
+  readonly imageAltIssues: number
+  readonly fontIssues: number
+}
+
+export interface QaAccessibilityReport {
+  readonly contrastFailures: readonly QaContrastFailure[]
+  readonly smallTargets: readonly QaTargetSizeIssue[]
+  readonly imageAltIssues: readonly QaImageAltIssue[]
+  readonly fontIssues: readonly QaFontIssue[]
+  readonly touchGuidance: QaTouchGuidance
+  /** Totals before each list was capped; list lengths may be smaller. */
+  readonly counts: QaAccessibilityCounts
+}
+
 export interface QaScreenshotInfo {
   readonly width: number
   readonly height: number
@@ -282,6 +372,7 @@ export interface QaToolValue {
   readonly screenshot: QaScreenshotInfo
   readonly ok: boolean
   readonly checks: QaChecks
+  readonly accessibility: QaAccessibilityReport
   readonly image?: QaImageAttachmentValue
   readonly imagePath?: string
   readonly note?: string
@@ -371,6 +462,24 @@ const MAX_IMAGE_FAILURES = 10
 const MAX_OVERFLOW_OFFENDERS = 8
 const MAX_ERROR_TEXT = 400
 const MAX_URL_TEXT = 300
+
+/** WCAG 2.1 AA minimum contrast for normal text. */
+export const QA_CONTRAST_AA_NORMAL = 4.5
+/** WCAG 2.1 AA minimum contrast for large text (>=24px, or >=18.66px bold). */
+export const QA_CONTRAST_AA_LARGE = 3
+export const QA_LARGE_TEXT_PX = 24
+export const QA_LARGE_BOLD_PX = 18.66
+export const QA_LARGE_BOLD_WEIGHT = 700
+/** WCAG 2.5.8 minimum target size in CSS pixels. */
+export const QA_TARGET_SIZE_MIN = 24
+/** Recommended touch-target size in CSS pixels (reported separately). */
+export const QA_TARGET_SIZE_TOUCH = 44
+
+const MAX_CONTRAST_FAILURES = 12
+const MAX_SMALL_TARGETS = 10
+const MAX_IMAGE_ALT_ISSUES = 10
+const MAX_FONT_ISSUES = 10
+const MAX_A11Y_TEXT = 80
 
 const IMAGE_MEDIA_TYPES: readonly QaImageMediaType[] = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 
@@ -466,10 +575,133 @@ const QA_CHECKS_SCHEMA: QaJsonSchemaNode = {
   },
 }
 
+const QA_ACCESSIBILITY_SCHEMA: QaJsonSchemaNode = {
+  type: 'object',
+  description: 'Accessibility checks: WCAG AA contrast, target sizes, image alt text, and font loading.',
+  additionalProperties: false,
+  required: ['contrastFailures', 'smallTargets', 'imageAltIssues', 'fontIssues', 'touchGuidance', 'counts'],
+  properties: {
+    contrastFailures: {
+      type: 'array',
+      description: 'Visible text elements below the AA contrast threshold (capped; see counts).',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['selector', 'text', 'fg', 'bg', 'ratio', 'size', 'required', 'large', 'fontWeight'],
+        properties: {
+          selector: { type: 'string' },
+          text: { type: 'string' },
+          fg: { type: 'string' },
+          bg: { type: 'string' },
+          ratio: { type: 'number' },
+          size: { type: 'number' },
+          required: { type: 'number' },
+          large: { type: 'boolean' },
+          fontWeight: { type: 'number' },
+        },
+      },
+    },
+    smallTargets: {
+      type: 'array',
+      description: 'Visible interactive targets below 24x24 CSS px (capped; see counts).',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['selector', 'rect', 'threshold'],
+        properties: {
+          selector: { type: 'string' },
+          label: { type: 'string' },
+          rect: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['x', 'y', 'width', 'height'],
+            properties: {
+              x: { type: 'number' },
+              y: { type: 'number' },
+              width: { type: 'number' },
+              height: { type: 'number' },
+            },
+          },
+          threshold: { type: 'number' },
+        },
+      },
+    },
+    imageAltIssues: {
+      type: 'array',
+      description: 'Images with missing or meaningfully-empty alt text (capped; see counts).',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind', 'selector', 'src', 'reason'],
+        properties: {
+          kind: { type: 'string', enum: ['missing-alt', 'empty-alt', 'linked-image'] },
+          selector: { type: 'string' },
+          src: { type: 'string' },
+          alt: { type: 'string' },
+          reason: { type: 'string' },
+        },
+      },
+    },
+    fontIssues: {
+      type: 'array',
+      description: 'Declared font load failures and elements falling back to another font (capped; see counts).',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind', 'family'],
+        properties: {
+          kind: { type: 'string', enum: ['load-failure', 'fallback'] },
+          family: { type: 'string' },
+          selector: { type: 'string' },
+          text: { type: 'string' },
+          fontFamily: { type: 'string' },
+          status: { type: 'string', enum: ['error', 'loading', 'unloaded'] },
+          weight: { type: 'string' },
+          style: { type: 'string' },
+        },
+      },
+    },
+    touchGuidance: {
+      type: 'object',
+      description: '44px touch-target guidance; informational and never fails ok.',
+      additionalProperties: false,
+      required: ['minimum', 'recommended', 'underRecommended'],
+      properties: {
+        minimum: { type: 'integer' },
+        recommended: { type: 'integer' },
+        underRecommended: { type: 'integer' },
+      },
+    },
+    counts: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['contrastFailures', 'smallTargets', 'imageAltIssues', 'fontIssues'],
+      properties: {
+        contrastFailures: { type: 'integer' },
+        smallTargets: { type: 'integer' },
+        imageAltIssues: { type: 'integer' },
+        fontIssues: { type: 'integer' },
+      },
+    },
+  },
+}
+
 const QA_OUTPUT_SCHEMA: QaJsonSchemaNode = {
   type: 'object',
   additionalProperties: false,
-  required: ['file', 'viewport', 'width', 'height', 'theme', 'fullPage', 'pageHeight', 'screenshot', 'ok', 'checks'],
+  required: [
+    'file',
+    'viewport',
+    'width',
+    'height',
+    'theme',
+    'fullPage',
+    'pageHeight',
+    'screenshot',
+    'ok',
+    'checks',
+    'accessibility',
+  ],
   properties: {
     file: { type: 'string', description: 'Design path relative to the session workspace.' },
     viewport: { type: 'string', enum: ['desktop', 'tablet', 'mobile'] },
@@ -490,6 +722,7 @@ const QA_OUTPUT_SCHEMA: QaJsonSchemaNode = {
     },
     ok: { type: 'boolean', description: 'True when every check passed.' },
     checks: QA_CHECKS_SCHEMA,
+    accessibility: QA_ACCESSIBILITY_SCHEMA,
     image: {
       type: 'object',
       description: 'Durable attachment reference for the screenshot, when attached.',
@@ -548,7 +781,7 @@ const QA_TOOL_PARAMETERS: Record<string, unknown> = {
 }
 
 const QA_TOOL_DESCRIPTION =
-  'Render a design HTML file and run visual QA checks on it: console errors, uncaught page errors, horizontal overflow at the viewport width, broken resources, and image load failures. Returns a text report with the checks and a screenshot image. Use it to verify a design after editing, including responsive viewports and light/dark color schemes.'
+  'Render a design HTML file and run visual QA checks on it: console errors, uncaught page errors, horizontal overflow at the viewport width, broken resources, image load failures, and accessibility checks (WCAG AA text contrast, 24x24 target sizes with 44px touch guidance, image alt text, and loaded fonts). Returns a text report with the checks and a screenshot image. Use it to verify a design after editing, including responsive viewports and light/dark color schemes.'
 
 // ---- Small helpers ---------------------------------------------------------
 
@@ -1171,6 +1404,23 @@ function qaInspectScript(theme: QaColorScheme, settleMs: number): string {
     if (pending.length === 0) break;
     await delay(50);
   }
+  // Finish CSS transitions/animations so computed colors and layout match the
+  // screenshot (which is captured with animations disabled). Without this, a
+  // theme-induced background transition can be measured mid-flight.
+  try {
+    if (typeof document.getAnimations === 'function') {
+      var activeAnimations = document.getAnimations();
+      for (var ani = 0; ani < activeAnimations.length; ani += 1) {
+        try {
+          activeAnimations[ani].finish();
+        } catch (error) {
+          try {
+            activeAnimations[ani].cancel();
+          } catch (error2) {}
+        }
+      }
+    }
+  } catch (error) {}
   await new Promise(function (resolve) {
     var done = false;
     var finish = function () { if (done) return; done = true; resolve(); };
@@ -1185,21 +1435,21 @@ function qaInspectScript(theme: QaColorScheme, settleMs: number): string {
   var overflowPx = Math.max(0, scrollWidth - viewportWidth);
   var offenders = [];
   var offenderCount = 0;
+  var selectorOf = function (element) {
+    var tag = element.tagName ? element.tagName.toLowerCase() : 'node';
+    var out = tag;
+    if (element.id) {
+      out += '#' + element.id;
+    } else {
+      var rawClass = '';
+      if (typeof element.className === 'string') rawClass = element.className;
+      else if (element.className && typeof element.className.baseVal === 'string') rawClass = element.className.baseVal;
+      var names = rawClass.trim().split(/\\s+/).filter(Boolean).slice(0, 2);
+      if (names.length > 0) out += '.' + names.join('.');
+    }
+    return out.slice(0, 100);
+  };
   if (overflowPx > 1) {
-    var selectorOf = function (element) {
-      var tag = element.tagName ? element.tagName.toLowerCase() : 'node';
-      var out = tag;
-      if (element.id) {
-        out += '#' + element.id;
-      } else {
-        var rawClass = '';
-        if (typeof element.className === 'string') rawClass = element.className;
-        else if (element.className && typeof element.className.baseVal === 'string') rawClass = element.className.baseVal;
-        var names = rawClass.trim().split(/\\s+/).filter(Boolean).slice(0, 2);
-        if (names.length > 0) out += '.' + names.join('.');
-      }
-      return out.slice(0, 100);
-    };
     var clippedByAncestor = function (element) {
       var node = element.parentElement;
       while (node) {
@@ -1254,6 +1504,481 @@ function qaInspectScript(theme: QaColorScheme, settleMs: number): string {
       imageFailures.push({ src: src, alt: alt, reason: reason });
     }
   }
+  // ---- Accessibility: contrast, target sizes, image alt, fonts ----
+  var htmlNamespace = 'http://www.w3.org/1999/xhtml';
+  var a11yStyleCache = new Map();
+  var a11yStyle = function (element) {
+    var style = a11yStyleCache.get(element);
+    if (!style) {
+      style = window.getComputedStyle(element);
+      a11yStyleCache.set(element, style);
+    }
+    return style;
+  };
+  var colorCache = {};
+  var colorCanvas = null;
+  var colorContext = null;
+  var parseColor = function (css) {
+    if (typeof css !== 'string' || !css) return [0, 0, 0, 0];
+    if (Object.prototype.hasOwnProperty.call(colorCache, css)) return colorCache[css];
+    var out = [0, 0, 0, 0];
+    try {
+      if (!colorCanvas) {
+        colorCanvas = document.createElement('canvas');
+        colorCanvas.width = 1;
+        colorCanvas.height = 1;
+        colorContext = colorCanvas.getContext('2d', { willReadFrequently: true });
+      }
+      if (colorContext) {
+        colorContext.clearRect(0, 0, 1, 1);
+        colorContext.fillStyle = 'rgba(0, 0, 0, 0)';
+        colorContext.fillStyle = css;
+        colorContext.fillRect(0, 0, 1, 1);
+        var data = colorContext.getImageData(0, 0, 1, 1).data;
+        out = [data[0] / 255, data[1] / 255, data[2] / 255, data[3] / 255];
+      }
+    } catch (error) {
+      out = [0, 0, 0, 0];
+    }
+    colorCache[css] = out;
+    return out;
+  };
+  var overColor = function (src, dst) {
+    var sa = src[3];
+    var da = dst[3];
+    var oa = sa + da * (1 - sa);
+    if (oa <= 0.000001) return [0, 0, 0, 0];
+    return [
+      (src[0] * sa + dst[0] * da * (1 - sa)) / oa,
+      (src[1] * sa + dst[1] * da * (1 - sa)) / oa,
+      (src[2] * sa + dst[2] * da * (1 - sa)) / oa,
+      oa,
+    ];
+  };
+  var scaleAlpha = function (color, opacity) {
+    return [color[0], color[1], color[2], color[3] * opacity];
+  };
+  var toBytes = function (color) {
+    return [
+      Math.round(Math.max(0, Math.min(1, color[0])) * 255),
+      Math.round(Math.max(0, Math.min(1, color[1])) * 255),
+      Math.round(Math.max(0, Math.min(1, color[2])) * 255),
+    ];
+  };
+  var toHex = function (bytes) {
+    var out = '#';
+    for (var hi = 0; hi < 3; hi += 1) {
+      var part = bytes[hi].toString(16);
+      out += part.length < 2 ? '0' + part : part;
+    }
+    return out;
+  };
+  var linearChannel = function (byte) {
+    var c = byte / 255;
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  var luminance = function (bytes) {
+    return 0.2126 * linearChannel(bytes[0]) + 0.7152 * linearChannel(bytes[1]) + 0.0722 * linearChannel(bytes[2]);
+  };
+  var contrastRatio = function (a, b) {
+    var la = luminance(a);
+    var lb = luminance(b);
+    var high = Math.max(la, lb);
+    var low = Math.min(la, lb);
+    return (high + 0.05) / (low + 0.05);
+  };
+  var round2 = function (value) {
+    return Math.round(value * 100) / 100;
+  };
+  var collapse = function (text) {
+    return String(text || '').replace(/\\s+/g, ' ').trim();
+  };
+  var directTextOf = function (element) {
+    var out = '';
+    for (var node = element.firstChild; node; node = node.nextSibling) {
+      if (node.nodeType === 3) out += node.nodeValue || '';
+    }
+    return collapse(out);
+  };
+  var effectiveOpacityOf = function (element) {
+    var value = 1;
+    var node = element;
+    while (node && node.nodeType === 1) {
+      var raw = parseFloat(a11yStyle(node).opacity);
+      if (!isNaN(raw)) value *= Math.max(0, Math.min(1, raw));
+      node = node.parentElement;
+    }
+    return value;
+  };
+  var isSrOnly = function (element) {
+    var style = a11yStyle(element);
+    if (style.clipPath && style.clipPath !== 'none') return true;
+    if (style.clip && style.clip !== 'auto' && style.clip !== '') return true;
+    return false;
+  };
+  var isVisuallyRendered = function (element) {
+    if (!element || element.nodeType !== 1) return false;
+    if (element.namespaceURI && element.namespaceURI !== htmlNamespace) return false;
+    if (element.hasAttribute('hidden')) return false;
+    var style = a11yStyle(element);
+    if (style.display === 'none' || style.visibility !== 'visible' || style.contentVisibility === 'hidden') return false;
+    if (isSrOnly(element)) return false;
+    if (effectiveOpacityOf(element) <= 0) return false;
+    var rect = element.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    return true;
+  };
+  var chainOf = function (element) {
+    var chain = [];
+    var node = element;
+    while (node && node.nodeType === 1) {
+      chain.push(node);
+      node = node.parentElement;
+    }
+    return chain;
+  };
+  var skipTextTags = {
+    SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, TITLE: 1, META: 1, LINK: 1, HEAD: 1,
+    OPTION: 1, OPTGROUP: 1, DATALIST: 1, CANVAS: 1, VIDEO: 1, AUDIO: 1, IFRAME: 1, OBJECT: 1, EMBED: 1,
+    BR: 1, WBR: 1, HR: 1, INPUT: 1, TEXTAREA: 1, SELECT: 1,
+  };
+  var allForA11y = document.querySelectorAll('*');
+  var textElements = [];
+  for (var ati = 0; ati < allForA11y.length; ati += 1) {
+    var atel = allForA11y[ati];
+    if (!atel || atel.namespaceURI !== htmlNamespace) continue;
+    if (skipTextTags[atel.tagName]) continue;
+    var atext = directTextOf(atel);
+    if (!atext) continue;
+    if (!isVisuallyRendered(atel)) continue;
+    if (atel.closest('[aria-hidden="true"]')) continue;
+    textElements.push({ element: atel, text: atext.slice(0, ${MAX_A11Y_TEXT}) });
+  }
+  var canvasPixel = scheme === 'dark' ? [18 / 255, 18 / 255, 18 / 255, 1] : [1, 1, 1, 1];
+  var contrastFailures = [];
+  var contrastCount = 0;
+  for (var ci = 0; ci < textElements.length; ci += 1) {
+    var centry = textElements[ci];
+    var cel = centry.element;
+    var cstyle = a11yStyle(cel);
+    var fontSize = parseFloat(cstyle.fontSize);
+    if (!fontSize || fontSize <= 0) continue;
+    var weightRaw = parseInt(cstyle.fontWeight, 10);
+    var fontWeight = !isNaN(weightRaw) ? weightRaw : (cstyle.fontWeight === 'bold' ? 700 : 400);
+    var clipValue = String(cstyle.webkitBackgroundClip || '') + ' ' + String(cstyle.backgroundClip || '');
+    if (clipValue.indexOf('text') !== -1) continue;
+    var fillCss = cstyle.webkitTextFillColor || cstyle.color;
+    var fgColor = parseColor(fillCss);
+    if (fgColor[3] <= 0.001) continue;
+    var cchain = chainOf(cel);
+    var chainBackgrounds = [];
+    var chainOpacities = [];
+    var aboveAlpha = 0;
+    var complexBackground = false;
+    for (var cni = 0; cni < cchain.length; cni += 1) {
+      var cnode = cchain[cni];
+      var cns = a11yStyle(cnode);
+      if (cns.mixBlendMode && cns.mixBlendMode !== 'normal') {
+        complexBackground = true;
+        break;
+      }
+      if (cns.backgroundImage && cns.backgroundImage !== 'none' && aboveAlpha < 0.999) {
+        complexBackground = true;
+        break;
+      }
+      var cbg = parseColor(cns.backgroundColor);
+      var copacity = parseFloat(cns.opacity);
+      if (isNaN(copacity)) copacity = 1;
+      copacity = Math.max(0, Math.min(1, copacity));
+      aboveAlpha = (aboveAlpha + cbg[3] * (1 - aboveAlpha)) * copacity;
+      chainBackgrounds.push(cbg);
+      chainOpacities.push(copacity);
+    }
+    if (complexBackground) continue;
+    var compose = function (foreground) {
+      var group = overColor(foreground || [0, 0, 0, 0], chainBackgrounds[0]);
+      group = scaleAlpha(group, chainOpacities[0]);
+      for (var ck = 1; ck < chainBackgrounds.length; ck += 1) {
+        group = overColor(group, chainBackgrounds[ck]);
+        group = scaleAlpha(group, chainOpacities[ck]);
+      }
+      return overColor(group, canvasPixel);
+    };
+    var fgBytes = toBytes(compose(fgColor));
+    var bgBytes = toBytes(compose(null));
+    var ratio = round2(contrastRatio(fgBytes, bgBytes));
+    var isLarge = fontSize >= ${QA_LARGE_TEXT_PX} || (fontSize >= ${QA_LARGE_BOLD_PX} && fontWeight >= ${QA_LARGE_BOLD_WEIGHT});
+    var required = isLarge ? ${QA_CONTRAST_AA_LARGE} : ${QA_CONTRAST_AA_NORMAL};
+    if (ratio < required) {
+      contrastCount += 1;
+      if (contrastFailures.length < ${MAX_CONTRAST_FAILURES}) {
+        contrastFailures.push({
+          selector: selectorOf(cel),
+          text: centry.text,
+          fg: toHex(fgBytes),
+          bg: toHex(bgBytes),
+          ratio: ratio,
+          size: round2(fontSize),
+          required: required,
+          large: isLarge,
+          fontWeight: fontWeight,
+        });
+      }
+    }
+  }
+
+  var targetCandidates = document.querySelectorAll('button, a[href], input, select, textarea, summary, [role="button"], [role="link"], [role="tab"], [role="checkbox"], [role="switch"], [tabindex]');
+  var smallTargets = [];
+  var smallTargetCount = 0;
+  var touchUnder44 = 0;
+  var seenTargets = new Set();
+  var targetRectOf = function (element) {
+    var rect = element.getBoundingClientRect();
+    var box = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+    // An inline box wrapping replaced content (for example an icon-only link)
+    // reports only its line box; include rendered descendants so the measured
+    // target is the actual clickable region.
+    if (a11yStyle(element).display === 'inline') {
+      var descendants = element.querySelectorAll('*');
+      for (var tdi = 0; tdi < descendants.length; tdi += 1) {
+        var descendant = descendants[tdi];
+        var dstyle = a11yStyle(descendant);
+        if (dstyle.display === 'none' || dstyle.visibility !== 'visible') continue;
+        var drect = descendant.getBoundingClientRect();
+        if (drect.width <= 0 || drect.height <= 0) continue;
+        box.left = Math.min(box.left, drect.left);
+        box.top = Math.min(box.top, drect.top);
+        box.right = Math.max(box.right, drect.right);
+        box.bottom = Math.max(box.bottom, drect.bottom);
+      }
+    }
+    return { x: box.left, y: box.top, width: box.right - box.left, height: box.bottom - box.top };
+  };
+  for (var tsi = 0; tsi < targetCandidates.length; tsi += 1) {
+    var target = targetCandidates[tsi];
+    if (!target || seenTargets.has(target)) continue;
+    seenTargets.add(target);
+    if (target.namespaceURI && target.namespaceURI !== htmlNamespace) continue;
+    if (!isVisuallyRendered(target)) continue;
+    var tstyle = a11yStyle(target);
+    var ttext = collapse(target.textContent || '');
+    if (tstyle.display === 'inline' && ttext.length > 0) continue;
+    var trect = targetRectOf(target);
+    var twidth = round2(trect.width);
+    var theight = round2(trect.height);
+    if (Math.min(twidth, theight) < ${QA_TARGET_SIZE_TOUCH}) touchUnder44 += 1;
+    if (twidth < ${QA_TARGET_SIZE_MIN} || theight < ${QA_TARGET_SIZE_MIN}) {
+      smallTargetCount += 1;
+      if (smallTargets.length < ${MAX_SMALL_TARGETS}) {
+        var tlabel = collapse(target.getAttribute('aria-label') || '');
+        if (!tlabel) tlabel = collapse(target.getAttribute('title') || '');
+        if (!tlabel && target.tagName === 'INPUT') {
+          tlabel = collapse(target.getAttribute('placeholder') || '') || collapse(target.getAttribute('value') || '');
+        }
+        if (!tlabel) tlabel = ttext;
+        if (!tlabel) {
+          var timg = target.querySelector('img[alt]');
+          if (timg) tlabel = collapse(timg.getAttribute('alt') || '');
+        }
+        var titem = {
+          selector: selectorOf(target),
+          rect: { x: round2(trect.x), y: round2(trect.y), width: twidth, height: theight },
+          threshold: ${QA_TARGET_SIZE_MIN},
+        };
+        if (tlabel) titem.label = tlabel.slice(0, ${MAX_A11Y_TEXT});
+        smallTargets.push(titem);
+      }
+    }
+  }
+
+  var hasOtherAccessibleName = function (root, targetImage) {
+    try {
+      if (collapse(root.getAttribute('aria-label') || '')) return true;
+      var labelledby = collapse(root.getAttribute('aria-labelledby') || '');
+      if (labelledby) {
+        var ids = labelledby.split(' ');
+        for (var li = 0; li < ids.length; li += 1) {
+          var ref = document.getElementById(ids[li]);
+          if (ref && collapse(ref.textContent || '')) return true;
+        }
+      }
+      if (collapse(root.getAttribute('title') || '')) return true;
+      var descendants = root.querySelectorAll('*');
+      for (var di = 0; di < descendants.length; di += 1) {
+        var desc = descendants[di];
+        if (desc === targetImage) continue;
+        if (desc.getAttribute && collapse(desc.getAttribute('aria-label') || '') && !desc.closest('[aria-hidden="true"]')) return true;
+        if (desc.tagName === 'IMG') {
+          if (collapse(desc.getAttribute('alt') || '')) return true;
+          continue;
+        }
+        if (desc.tagName && desc.tagName.toLowerCase() === 'svg') {
+          var svgTitle = desc.querySelector ? desc.querySelector('title') : null;
+          if (svgTitle && collapse(svgTitle.textContent || '')) return true;
+          continue;
+        }
+        if (desc.tagName === 'INPUT' && String(desc.getAttribute('type') || '').toLowerCase() === 'image') {
+          if (collapse(desc.getAttribute('alt') || '')) return true;
+        }
+        var dtext = directTextOf(desc);
+        if (dtext && !desc.closest('[aria-hidden="true"]')) return true;
+      }
+      for (var rn = root.firstChild; rn; rn = rn.nextSibling) {
+        if (rn.nodeType === 3 && collapse(rn.nodeValue || '')) return true;
+      }
+    } catch (error) {}
+    return false;
+  };
+  var imageAltIssues = [];
+  var imageAltCount = 0;
+  var altImages = document.querySelectorAll('img');
+  for (var aii = 0; aii < altImages.length; aii += 1) {
+    var altImg = altImages[aii];
+    if (!isVisuallyRendered(altImg)) continue;
+    var hasAlt = altImg.hasAttribute('alt');
+    var rawAlt = hasAlt ? (altImg.getAttribute('alt') || '') : '';
+    if (hasAlt && collapse(rawAlt)) continue;
+    var hiddenFromAT = !!altImg.closest('[aria-hidden="true"]');
+    var interactiveAncestor = altImg.closest('a[href], [role="link"], button, [role="button"]');
+    var linkHiddenFromAT = interactiveAncestor ? !!interactiveAncestor.closest('[aria-hidden="true"]') : false;
+    if (linkHiddenFromAT) continue;
+    var explicitDecorative = altImg.getAttribute('role') === 'presentation' || altImg.getAttribute('role') === 'none' || hiddenFromAT;
+    var linkedWithoutName = !!interactiveAncestor && !hasOtherAccessibleName(interactiveAncestor, altImg);
+    var altKind = '';
+    var altReason = '';
+    if (linkedWithoutName) {
+      altKind = 'linked-image';
+      altReason = hasAlt
+        ? 'linked image has empty alt text and its link/button has no other accessible name'
+        : 'linked image is missing alt text and its link/button has no other accessible name';
+    } else if (explicitDecorative) {
+      altKind = '';
+    } else if (!hasAlt) {
+      altKind = 'missing-alt';
+      altReason = 'image is missing the alt attribute';
+    } else {
+      var altRole = altImg.getAttribute('role') || '';
+      var altHasAriaName = collapse(altImg.getAttribute('aria-label') || '') || collapse(altImg.getAttribute('aria-labelledby') || '') || collapse(altImg.getAttribute('title') || '');
+      if (altRole === 'img' && !altHasAriaName) {
+        altKind = 'empty-alt';
+        altReason = 'meaningful image (role="img") has empty alt text';
+      } else if (altImg.hasAttribute('usemap') && !altHasAriaName) {
+        altKind = 'empty-alt';
+        altReason = 'image map has empty alt text';
+      }
+    }
+    if (altKind) {
+      imageAltCount += 1;
+      if (imageAltIssues.length < ${MAX_IMAGE_ALT_ISSUES}) {
+        var altSrc = altImg.getAttribute('src') || altImg.currentSrc || altImg.getAttribute('srcset') || '';
+        var altIssue = { kind: altKind, selector: selectorOf(altImg), src: altSrc, reason: altReason };
+        if (hasAlt) altIssue.alt = rawAlt.slice(0, ${MAX_A11Y_TEXT});
+        imageAltIssues.push(altIssue);
+      }
+    }
+  }
+
+  var fontIssues = [];
+  var fontIssueCount = 0;
+  var reportedLoadKeys = {};
+  var reportedFallbackKeys = {};
+  var fontsApi = document.fonts;
+  var declaredByFamily = {};
+  var addFontLoadIssue = function (family, weight, style, status) {
+    var key = family.toLowerCase() + '|' + weight + '|' + style + '|' + status;
+    if (reportedLoadKeys[key]) return;
+    reportedLoadKeys[key] = true;
+    fontIssueCount += 1;
+    if (fontIssues.length < ${MAX_FONT_ISSUES}) {
+      var issue = { kind: 'load-failure', family: family };
+      if (weight) issue.weight = weight;
+      if (style) issue.style = style;
+      if (status) issue.status = status;
+      fontIssues.push(issue);
+    }
+  };
+  if (fontsApi && typeof fontsApi.forEach === 'function') {
+    fontsApi.forEach(function (face) {
+      var family = String(face.family || '').replace(/^["']+|["']+$/g, '').trim();
+      if (!family) return;
+      var weight = String(face.weight || 'normal');
+      var style = String(face.style || 'normal');
+      var status = String(face.status || 'unloaded');
+      var entry = { family: family, key: family.toLowerCase(), weight: weight, style: style, status: status };
+      var list = declaredByFamily[entry.key];
+      if (!list) {
+        list = [];
+        declaredByFamily[entry.key] = list;
+      }
+      list.push(entry);
+      if (status === 'error') addFontLoadIssue(family, weight, style, 'error');
+    });
+  }
+  var parsePrimaryFamily = function (familyList) {
+    var text = String(familyList || '');
+    var out = '';
+    var quote = '';
+    for (var fi = 0; fi < text.length; fi += 1) {
+      var ch = text.charAt(fi);
+      if (quote) {
+        if (ch === quote) quote = '';
+        else out += ch;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        continue;
+      }
+      if (ch === ',') break;
+      out += ch;
+    }
+    return out.trim();
+  };
+  if (fontsApi && typeof fontsApi.check === 'function') {
+    for (var fti = 0; fti < textElements.length; fti += 1) {
+      var fentry = textElements[fti];
+      var fel = fentry.element;
+      var fstyle = a11yStyle(fel);
+      var computedFamily = String(fstyle.fontFamily || '');
+      if (!computedFamily) continue;
+      var primary = parsePrimaryFamily(computedFamily);
+      if (!primary) continue;
+      var fkey = primary.toLowerCase();
+      var checkResult = true;
+      try {
+        var query = (fstyle.fontStyle || 'normal') + ' ' + (fstyle.fontWeight || '400') + ' 16px ' + JSON.stringify(primary);
+        checkResult = fontsApi.check(query);
+      } catch (error) {
+        try {
+          checkResult = fontsApi.check('16px ' + JSON.stringify(primary));
+        } catch (error2) {
+          checkResult = true;
+        }
+      }
+      if (checkResult) continue;
+      var matching = declaredByFamily[fkey] || [];
+      var displayFamily = matching.length > 0 ? matching[0].family : primary;
+      for (var mi = 0; mi < matching.length; mi += 1) {
+        if (matching[mi].status !== 'loaded') {
+          addFontLoadIssue(matching[mi].family, matching[mi].weight, matching[mi].style, matching[mi].status);
+        }
+      }
+      var fallbackKey = selectorOf(fel) + '|' + fkey + '|' + fentry.text.slice(0, 40);
+      if (reportedFallbackKeys[fallbackKey]) continue;
+      reportedFallbackKeys[fallbackKey] = true;
+      fontIssueCount += 1;
+      if (fontIssues.length < ${MAX_FONT_ISSUES}) {
+        fontIssues.push({
+          kind: 'fallback',
+          family: displayFamily,
+          selector: selectorOf(fel),
+          text: fentry.text,
+          fontFamily: computedFamily.slice(0, 160),
+        });
+      }
+    }
+  }
+
   return {
     innerWidth: Math.round(viewportWidth),
     scrollWidth: Math.round(scrollWidth),
@@ -1262,6 +1987,21 @@ function qaInspectScript(theme: QaColorScheme, settleMs: number): string {
     offenders: offenders,
     imageFailureCount: imageFailureCount,
     imageFailures: imageFailures,
+    accessibility: {
+      contrastFailures: contrastFailures,
+      contrastCount: contrastCount,
+      smallTargets: smallTargets,
+      smallTargetCount: smallTargetCount,
+      touchGuidance: {
+        minimum: ${QA_TARGET_SIZE_MIN},
+        recommended: ${QA_TARGET_SIZE_TOUCH},
+        underRecommended: touchUnder44,
+      },
+      imageAltIssues: imageAltIssues,
+      imageAltCount: imageAltCount,
+      fontIssues: fontIssues,
+      fontIssueCount: fontIssueCount,
+    },
   };
 })()`
 }
@@ -1337,6 +2077,158 @@ function normalizeInspection(raw: unknown, viewport: QaViewport, workspace: stri
   }
 }
 
+// ---- Accessibility normalization -------------------------------------------
+
+interface QaAccessibilityRawRecord {
+  contrastFailures?: unknown
+  contrastCount?: unknown
+  smallTargets?: unknown
+  smallTargetCount?: unknown
+  touchGuidance?: unknown
+  imageAltIssues?: unknown
+  imageAltCount?: unknown
+  fontIssues?: unknown
+  fontIssueCount?: unknown
+}
+
+/** A clean accessibility report, used for empty/fake inspections and tests. */
+export function emptyAccessibilityReport(): QaAccessibilityReport {
+  return {
+    contrastFailures: [],
+    smallTargets: [],
+    imageAltIssues: [],
+    fontIssues: [],
+    touchGuidance: { minimum: QA_TARGET_SIZE_MIN, recommended: QA_TARGET_SIZE_TOUCH, underRecommended: 0 },
+    counts: { contrastFailures: 0, smallTargets: 0, imageAltIssues: 0, fontIssues: 0 },
+  }
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
+  return Math.round(value * 100) / 100
+}
+
+function normalizeAccessibility(raw: unknown, workspace: string | undefined): QaAccessibilityReport {
+  const record: QaAccessibilityRawRecord = isRecord(raw) ? (raw as QaAccessibilityRawRecord) : {}
+
+  const contrastFailures: QaContrastFailure[] = []
+  if (Array.isArray(record.contrastFailures)) {
+    for (const item of record.contrastFailures) {
+      if (!isRecord(item)) continue
+      const selector = typeof item.selector === 'string' ? truncateText(item.selector, 100) : ''
+      const text = typeof item.text === 'string' ? truncateText(collapseWhitespace(item.text), MAX_A11Y_TEXT) : ''
+      const fg = typeof item.fg === 'string' ? item.fg : ''
+      const bg = typeof item.bg === 'string' ? item.bg : ''
+      const ratio = finiteNumber(item.ratio)
+      const size = finiteNumber(item.size)
+      const required = finiteNumber(item.required)
+      const fontWeight = finiteNumber(item.fontWeight)
+      if (!selector || !text || !fg || !bg || ratio === undefined || size === undefined || required === undefined || fontWeight === undefined) {
+        continue
+      }
+      const large = item.large === true || (item.large !== false && required === QA_CONTRAST_AA_LARGE)
+      contrastFailures.push({ selector, text, fg, bg, ratio, size, required, large, fontWeight })
+      if (contrastFailures.length >= MAX_CONTRAST_FAILURES) break
+    }
+  }
+  const contrastCount = Math.max(contrastFailures.length, nonNegativeInteger(record.contrastCount) ?? contrastFailures.length)
+
+  const smallTargets: QaTargetSizeIssue[] = []
+  if (Array.isArray(record.smallTargets)) {
+    for (const item of record.smallTargets) {
+      if (!isRecord(item)) continue
+      const selector = typeof item.selector === 'string' ? truncateText(item.selector, 100) : ''
+      const rectRaw = isRecord(item.rect) ? item.rect : undefined
+      const x = rectRaw ? finiteNumber(rectRaw.x) : undefined
+      const y = rectRaw ? finiteNumber(rectRaw.y) : undefined
+      const width = rectRaw ? finiteNumber(rectRaw.width) : undefined
+      const height = rectRaw ? finiteNumber(rectRaw.height) : undefined
+      const threshold = finiteNumber(item.threshold) ?? QA_TARGET_SIZE_MIN
+      if (!selector || x === undefined || y === undefined || width === undefined || height === undefined) continue
+      const label = typeof item.label === 'string' && item.label.trim().length > 0 ? truncateText(collapseWhitespace(item.label), MAX_A11Y_TEXT) : undefined
+      smallTargets.push({
+        selector,
+        ...(label !== undefined ? { label } : {}),
+        rect: { x, y, width, height },
+        threshold,
+      })
+      if (smallTargets.length >= MAX_SMALL_TARGETS) break
+    }
+  }
+  const smallTargetCount = Math.max(smallTargets.length, nonNegativeInteger(record.smallTargetCount) ?? smallTargets.length)
+
+  const touchRaw = isRecord(record.touchGuidance) ? record.touchGuidance : {}
+  const touchGuidance: QaTouchGuidance = {
+    minimum: nonNegativeInteger(touchRaw.minimum) ?? QA_TARGET_SIZE_MIN,
+    recommended: nonNegativeInteger(touchRaw.recommended) ?? QA_TARGET_SIZE_TOUCH,
+    underRecommended: nonNegativeInteger(touchRaw.underRecommended) ?? 0,
+  }
+
+  const imageAltIssues: QaImageAltIssue[] = []
+  if (Array.isArray(record.imageAltIssues)) {
+    for (const item of record.imageAltIssues) {
+      if (!isRecord(item)) continue
+      const kind = item.kind === 'missing-alt' || item.kind === 'empty-alt' || item.kind === 'linked-image' ? item.kind : undefined
+      const selector = typeof item.selector === 'string' ? truncateText(item.selector, 100) : ''
+      let src = typeof item.src === 'string' ? item.src.trim() : ''
+      if (!kind || !selector || !src) continue
+      if (/^file:\/\//i.test(src)) src = displayResourceUrl(src, workspace)
+      src = truncateText(src, 160)
+      const alt = typeof item.alt === 'string' ? truncateText(item.alt, 120) : undefined
+      const reason = typeof item.reason === 'string' && item.reason.trim().length > 0 ? truncateText(collapseWhitespace(item.reason), 200) : kind
+      imageAltIssues.push({ kind, selector, src, ...(alt !== undefined ? { alt } : {}), reason })
+      if (imageAltIssues.length >= MAX_IMAGE_ALT_ISSUES) break
+    }
+  }
+  const imageAltCount = Math.max(imageAltIssues.length, nonNegativeInteger(record.imageAltCount) ?? imageAltIssues.length)
+
+  const fontIssues: QaFontIssue[] = []
+  const seenFontIssues = new Set<string>()
+  if (Array.isArray(record.fontIssues)) {
+    for (const item of record.fontIssues) {
+      if (!isRecord(item)) continue
+      const kind = item.kind === 'load-failure' || item.kind === 'fallback' ? item.kind : undefined
+      const family = typeof item.family === 'string' ? truncateText(collapseWhitespace(item.family), 120) : ''
+      if (!kind || !family) continue
+      const selector = typeof item.selector === 'string' && item.selector.length > 0 ? truncateText(item.selector, 100) : undefined
+      const text = typeof item.text === 'string' && item.text.trim().length > 0 ? truncateText(collapseWhitespace(item.text), MAX_A11Y_TEXT) : undefined
+      const fontFamily = typeof item.fontFamily === 'string' && item.fontFamily.length > 0 ? truncateText(collapseWhitespace(item.fontFamily), 160) : undefined
+      const status = item.status === 'error' || item.status === 'loading' || item.status === 'unloaded' ? item.status : undefined
+      const weight = typeof item.weight === 'string' && item.weight.length > 0 ? item.weight : undefined
+      const style = typeof item.style === 'string' && item.style.length > 0 ? item.style : undefined
+      const key = `${kind}\u0000${family.toLowerCase()}\u0000${selector ?? ''}\u0000${text ?? ''}\u0000${status ?? ''}`
+      if (seenFontIssues.has(key)) continue
+      seenFontIssues.add(key)
+      fontIssues.push({
+        kind,
+        family,
+        ...(selector !== undefined ? { selector } : {}),
+        ...(text !== undefined ? { text } : {}),
+        ...(fontFamily !== undefined ? { fontFamily } : {}),
+        ...(status !== undefined ? { status } : {}),
+        ...(weight !== undefined ? { weight } : {}),
+        ...(style !== undefined ? { style } : {}),
+      })
+      if (fontIssues.length >= MAX_FONT_ISSUES) break
+    }
+  }
+  const fontIssueCount = Math.max(fontIssues.length, nonNegativeInteger(record.fontIssueCount) ?? fontIssues.length)
+
+  return {
+    contrastFailures,
+    smallTargets,
+    imageAltIssues,
+    fontIssues,
+    touchGuidance,
+    counts: {
+      contrastFailures: contrastCount,
+      smallTargets: smallTargetCount,
+      imageAltIssues: imageAltCount,
+      fontIssues: fontIssueCount,
+    },
+  }
+}
+
 // ---- Renderer --------------------------------------------------------------
 
 export interface QaRenderOptions {
@@ -1370,6 +2262,7 @@ export interface QaRenderResult {
   readonly pageHeight: number
   readonly ok: boolean
   readonly checks: QaChecks
+  readonly accessibility: QaAccessibilityReport
 }
 
 function checksPass(checks: QaChecks): boolean {
@@ -1380,6 +2273,15 @@ function checksPass(checks: QaChecks): boolean {
     checks.counts.imageFailures === 0 &&
     !checks.horizontalOverflow.overflow &&
     !checks.loadTimedOut
+  )
+}
+
+function accessibilityPass(report: QaAccessibilityReport): boolean {
+  return (
+    report.counts.contrastFailures === 0 &&
+    report.counts.smallTargets === 0 &&
+    report.counts.imageAltIssues === 0 &&
+    report.counts.fontIssues === 0
   )
 }
 
@@ -1580,6 +2482,10 @@ export async function renderDesignQa(options: QaRenderOptions): Promise<QaRender
     }
     throwIfAborted(signal)
     const inspection = normalizeInspection(inspectionRaw, viewport, workspace)
+    const accessibility = normalizeAccessibility(
+      isRecord(inspectionRaw) ? (inspectionRaw as { accessibility?: unknown }).accessibility : undefined,
+      workspace,
+    )
 
     const overflowPx = Math.max(0, inspection.scrollWidth - inspection.innerWidth)
     const overflow = overflowPx > 1
@@ -1634,8 +2540,9 @@ export async function renderDesignQa(options: QaRenderOptions): Promise<QaRender
       theme,
       fullPage,
       pageHeight: inspection.scrollHeight,
-      ok: checksPass(checks),
+      ok: checksPass(checks) && accessibilityPass(accessibility),
       checks,
+      accessibility,
     }
   } catch (error) {
     if (signal?.aborted && !isAbortError(error)) throw abortError(signal)
@@ -1763,6 +2670,9 @@ function plural(count: number, singular: string, pluralWord = `${singular}s`): s
 export function summarizeQa(value: QaToolValue): string {
   const checks = value.checks
   const counts = checks.counts
+  // Historical values rendered before accessibility checks existed lack the section.
+  const a11y = (value as { accessibility?: QaAccessibilityReport }).accessibility ?? emptyAccessibilityReport()
+  const a11yCounts = a11y.counts
   const failures: string[] = []
   if (counts.consoleErrors > 0) failures.push(`${counts.consoleErrors} console ${plural(counts.consoleErrors, 'error')}`)
   if (counts.pageErrors > 0) failures.push(`${counts.pageErrors} uncaught ${plural(counts.pageErrors, 'error')}`)
@@ -1770,6 +2680,10 @@ export function summarizeQa(value: QaToolValue): string {
   if (counts.imageFailures > 0) failures.push(`${counts.imageFailures} image load ${plural(counts.imageFailures, 'failure')}`)
   if (checks.horizontalOverflow.overflow) failures.push(`horizontal overflow ${checks.horizontalOverflow.overflowPx}px`)
   if (checks.loadTimedOut) failures.push('page load timed out')
+  if (a11yCounts.contrastFailures > 0) failures.push(`${a11yCounts.contrastFailures} contrast ${plural(a11yCounts.contrastFailures, 'failure')}`)
+  if (a11yCounts.smallTargets > 0) failures.push(`${a11yCounts.smallTargets} small ${plural(a11yCounts.smallTargets, 'target')}`)
+  if (a11yCounts.imageAltIssues > 0) failures.push(`${a11yCounts.imageAltIssues} image alt ${plural(a11yCounts.imageAltIssues, 'issue')}`)
+  if (a11yCounts.fontIssues > 0) failures.push(`${a11yCounts.fontIssues} font ${plural(a11yCounts.fontIssues, 'issue')}`)
   const mode = value.fullPage ? 'full page' : 'viewport'
   const lines: string[] = [
     `QA ${value.viewport} ${value.theme} ${value.width}x${value.height} (${mode}) of ${value.file}: ${
@@ -1822,6 +2736,53 @@ export function summarizeQa(value: QaToolValue): string {
   }
   if (checks.loadTimedOut) {
     lines.push('Page load did not finish before the timeout; checks may be incomplete.')
+  }
+  showList(
+    'Contrast failures',
+    a11yCounts.contrastFailures,
+    a11y.contrastFailures.map((failure) => {
+      const large = failure.large ? ' (large text)' : ''
+      return `${failure.selector} ${JSON.stringify(failure.text)}: fg ${failure.fg} on bg ${failure.bg}, ratio ${failure.ratio}:1, size ${failure.size}px, required ${failure.required}:1${large}`
+    }),
+  )
+  showList(
+    'Small targets',
+    a11yCounts.smallTargets,
+    a11y.smallTargets.map((target) => {
+      const label = target.label ? ` ${JSON.stringify(target.label)}` : ''
+      return `${target.selector}${label}: ${target.rect.width}x${target.rect.height}px at (${target.rect.x}, ${target.rect.y}), minimum ${target.threshold}x${target.threshold}`
+    }),
+  )
+  if (a11y.touchGuidance.underRecommended > 0) {
+    const under = a11y.touchGuidance.underRecommended
+    lines.push(
+      `Touch guidance: ${a11y.touchGuidance.recommended}x${a11y.touchGuidance.recommended} CSS px is recommended for touch targets (WCAG 2.5.8 minimum is ${a11y.touchGuidance.minimum}x${a11y.touchGuidance.minimum}); ${under} interactive ${plural(under, 'target')} ${under === 1 ? 'is' : 'are'} below ${a11y.touchGuidance.recommended}px.`,
+    )
+  }
+  showList(
+    'Image alt issues',
+    a11yCounts.imageAltIssues,
+    a11y.imageAltIssues.map((issue) => `${issue.selector} (${issue.src || 'no src'}): ${issue.reason}`),
+  )
+  showList(
+    'Font issues',
+    a11yCounts.fontIssues,
+    a11y.fontIssues.map((issue) => {
+      if (issue.kind === 'load-failure') {
+        const details = [issue.weight, issue.style].filter((part) => part !== undefined && part.length > 0).join(' ')
+        return `font load failure ${JSON.stringify(issue.family)}${details ? ` (${details})` : ''}: ${issue.status ?? 'error'}`
+      }
+      const element = issue.selector ?? '(unknown element)'
+      return `font fallback ${element} ${JSON.stringify(issue.text ?? '')}: ${JSON.stringify(issue.family)} is not loaded; computed font-family: ${issue.fontFamily ?? issue.family}`
+    }),
+  )
+  if (
+    a11yCounts.contrastFailures === 0 &&
+    a11yCounts.smallTargets === 0 &&
+    a11yCounts.imageAltIssues === 0 &&
+    a11yCounts.fontIssues === 0
+  ) {
+    lines.push('Accessibility: contrast, target sizes, image alt, and fonts passed.')
   }
   const shot = `Screenshot: ${value.screenshot.width}x${value.screenshot.height} PNG, ${formatBytes(value.screenshot.bytes)}; page height ${value.pageHeight}px.`
   if (value.image) {
@@ -2081,6 +3042,7 @@ export function createQaTool(deps: QaToolDeps = {}): QaToolDefinition {
         screenshot,
         ok: result.ok,
         checks: result.checks,
+        accessibility: result.accessibility,
         ...(image !== undefined ? { image } : {}),
         ...(imagePath !== undefined ? { imagePath } : {}),
         ...(note !== undefined ? { note } : {}),

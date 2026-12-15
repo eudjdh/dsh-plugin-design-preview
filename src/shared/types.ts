@@ -79,6 +79,10 @@ export interface CommentView {
   readonly fit: boolean
   readonly scheme: ColorScheme
   readonly variant?: string
+  /** Active screen/artboard id when the comment was written. */
+  readonly screen?: string
+  /** Active component state (`data-dp-state`) when the comment was written. */
+  readonly state?: string
 }
 
 export interface CommentStore {
@@ -119,11 +123,82 @@ export interface VariantState {
   readonly count: number
   readonly index: number
   readonly name: string
+  /** All variant names in carousel order (for variant pickers / A/B compare). */
+  readonly names?: readonly string[]
 }
 
 export interface FrameCapabilities {
   readonly tweaks: boolean
   readonly carousel: boolean
+  /** The design declares `data-dp-screen` artboards. */
+  readonly screens?: boolean
+  /** The design declares design tokens (`--dp-token-*` or `data-dp-tokens`). */
+  readonly tokens?: boolean
+  /** The design declares component states (`data-dp-states`). */
+  readonly states?: boolean
 }
 
 export type AnnotateMode = 'browse' | 'annotate'
+
+// ---- Design depth: screens, prototypes, tokens and component states --------
+
+/** One screen/artboard declared with `data-dp-screen="<id>"`. */
+export interface DesignScreen {
+  readonly id: string
+  readonly label: string
+  readonly index: number
+}
+
+/**
+ * `switch` shows one screen at a time (inactive screens are hidden);
+ * `scroll` keeps every artboard laid out and scrolls the chosen one into view.
+ */
+export type ScreensLayout = 'switch' | 'scroll'
+
+export interface ScreensState {
+  readonly layout: ScreensLayout
+  readonly screens: readonly DesignScreen[]
+  readonly active: string | null
+  /** Visited screens, most recent last; the last entry is the active screen. */
+  readonly history: readonly string[]
+}
+
+/** Component states declared with `data-dp-states="default,hover,empty,…"`. */
+export interface DesignStatesState {
+  readonly states: readonly string[]
+  readonly active: string
+}
+
+export type DesignTokenKind = 'color' | 'length' | 'font' | 'shadow' | 'value' | 'toggle' | 'select'
+
+/**
+ * Where a token comes from:
+ * - `css`: a `--dp-token-*` custom property declared in a stylesheet.
+ * - `attribute`: an entry of `data-dp-tokens` (mirrored onto `:root`).
+ * - `tweak`: a live `Tweak` control value (read-only in the tokens panel).
+ */
+export type DesignTokenSource = 'css' | 'attribute' | 'tweak'
+
+/** One design-system token shown in the tokens panel and its JSON round-trip. */
+export interface DesignToken {
+  /** Stable id: `--dp-token-*` for CSS tokens or `tweak.<groupId>.<controlId>`. */
+  readonly id: string
+  readonly label: string
+  /** Authored/overridden value (the value JSON export/import round-trips). */
+  readonly value: string | number | boolean
+  readonly kind: DesignTokenKind
+  readonly source: DesignTokenSource
+  /** Group heading used by the design-system view (e.g. `color`, `radius`). */
+  readonly group?: string
+  /** CSS custom property name, when the token is backed by one. */
+  readonly var?: string
+  /** Effective computed value (resolves `light-dark()`/`var()`), for swatches. */
+  readonly resolved?: string
+  readonly unit?: string
+}
+
+/** One token override sent from the host to the frame. */
+export interface TokenValue {
+  readonly id: string
+  readonly value: string
+}

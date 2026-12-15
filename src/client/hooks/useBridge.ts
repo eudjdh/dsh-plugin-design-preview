@@ -14,10 +14,13 @@ import type {
   AnnotateMode,
   ColorScheme,
   CommentInteraction,
+  DesignStatesState,
+  DesignToken,
   ElementSnapshot,
   FrameCapabilities,
   Language,
   Rect,
+  ScreensState,
   TweakGroup,
   VariantState,
   WidgetState,
@@ -29,6 +32,8 @@ export interface BridgePick {
   readonly rect: Rect
   readonly variant?: string
   readonly interaction?: CommentInteraction
+  readonly screen?: string
+  readonly state?: string
 }
 
 export interface BridgeState {
@@ -36,6 +41,12 @@ export interface BridgeState {
   readonly capabilities: FrameCapabilities
   readonly tweaks: readonly TweakGroup[]
   readonly variant: VariantState | null
+  /** Screens/artboards declared with `data-dp-screen`; null when none. */
+  readonly screens: ScreensState | null
+  /** Component states declared with `data-dp-states`; null when none. */
+  readonly states: DesignStatesState | null
+  /** Design tokens (CSS `--dp-token-*`, `data-dp-tokens`, and live Tweak values). */
+  readonly tokens: readonly DesignToken[]
   readonly relativeAssets: { readonly count: number; readonly samples: readonly string[] } | null
   readonly scriptError: string | null
   /** Per-comment selector resolution; absent means "not reported yet". */
@@ -57,13 +68,22 @@ export interface BridgeCallbacks {
   onWidgetState(state: WidgetState): void
 }
 
-const EMPTY_CAPABILITIES: FrameCapabilities = { tweaks: false, carousel: false }
+const EMPTY_CAPABILITIES: FrameCapabilities = {
+  tweaks: false,
+  carousel: false,
+  screens: false,
+  tokens: false,
+  states: false,
+}
 
 const INITIAL_STATE: BridgeState = {
   connected: false,
   capabilities: EMPTY_CAPABILITIES,
   tweaks: [],
   variant: null,
+  screens: null,
+  states: null,
+  tokens: [],
   relativeAssets: null,
   scriptError: null,
   resolution: {},
@@ -183,6 +203,24 @@ function handleFrameMessage(
       break
     case 'variant':
       setState((previous) => ({ ...previous, variant: message.variant }))
+      break
+    case 'screens':
+      setState((previous) => ({
+        ...previous,
+        screens:
+          message.screens.length === 0
+            ? null
+            : { layout: message.layout, screens: message.screens, active: message.active, history: message.history },
+      }))
+      break
+    case 'states':
+      setState((previous) => ({
+        ...previous,
+        states: message.states.length === 0 ? null : { states: message.states, active: message.active },
+      }))
+      break
+    case 'tokens':
+      setState((previous) => ({ ...previous, tokens: message.tokens }))
       break
     case 'relative-assets':
       setState((previous) => ({

@@ -17,14 +17,27 @@ export interface Pins {
   destroy(): void
 }
 
+export interface PinOptions {
+  /** Active screen id, when the design declares screens. */
+  readonly screenOf?: () => string | undefined
+  /** Whether a screen id is still declared (comments on removed screens resolve). */
+  readonly hasScreen?: (id: string) => boolean
+}
+
 /**
  * Create the pin controller.
  * @param overlay - overlay that draws the pins.
  * @param post - frame-to-host sender.
  * @param variantOf - name of the currently visible carousel variant.
+ * @param options - active-screen hooks so comments on other artboards stay valid.
  * @returns the controller.
  */
-export function createPins(overlay: Overlay, post: PostFrame, variantOf: () => string | undefined): Pins {
+export function createPins(
+  overlay: Overlay,
+  post: PostFrame,
+  variantOf: () => string | undefined,
+  options: PinOptions = {},
+): Pins {
   let comments: readonly PinTarget[] = []
   const positions = new Map<string, Rect>()
   let frame = 0
@@ -33,8 +46,13 @@ export function createPins(overlay: Overlay, post: PostFrame, variantOf: () => s
     const items: { id: string; index: number; rect: Rect }[] = []
     const results: { id: string; ok: boolean; rect?: Rect }[] = []
     const variant = variantOf()
+    const screen = options.screenOf?.()
     comments.forEach((comment, index) => {
       if (comment.variant !== undefined && comment.variant !== variant) return
+      // A comment written on another artboard is neither visible nor stale.
+      if (comment.screen !== undefined && screen !== undefined && comment.screen !== screen) {
+        if (options.hasScreen?.(comment.screen) === true) return
+      }
       const element = resolveElement(comment.selector, comment.snapshot)
       if (!element) {
         results.push({ id: comment.id, ok: false })

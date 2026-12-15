@@ -47,7 +47,17 @@ export function viewportOf(view: CommentView | null | undefined): Viewport {
 /** Stable identity for one captured preview view (device, size, zoom, theme, variant). */
 export function viewKey(view: CommentView | null | undefined): string {
   if (!view) return ''
-  return [view.device, view.width, view.height, view.scale, view.fit, view.scheme, view.variant ?? ''].join('|')
+  return [
+    view.device,
+    view.width,
+    view.height,
+    view.scale,
+    view.fit,
+    view.scheme,
+    view.variant ?? '',
+    view.screen ?? '',
+    view.state ?? '',
+  ].join('|')
 }
 
 /** Whether two captured views can share overlay coordinates. */

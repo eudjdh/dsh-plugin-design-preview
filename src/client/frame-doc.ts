@@ -23,6 +23,15 @@ export interface FrameDocInput {
 
 const FULL_DOCUMENT = /<!doctype\s+html|<html[\s>]/i
 
+/**
+ * Baseline CSS for design-depth markup, delivered before the design parses so
+ * screens the author marked `hidden` never flash on load. It only targets the
+ * bridge-owned screen attribute, so authored CSS is otherwise untouched.
+ */
+export const DESIGN_DEPTH_BASE_STYLE =
+  '[data-dp-screen][hidden]{display:none!important}' +
+  '[data-dp-screen]{scroll-margin-top:0}'
+
 export function isFullDocument(html: string): boolean {
   return FULL_DOCUMENT.test(html)
 }
@@ -62,6 +71,7 @@ export function buildFrameDocument(input: FrameDocInput): string {
     `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(csp)}">` +
     `<meta name="color-scheme" content="${scheme}">` +
     `<style>:root{color-scheme:${scheme}}</style>` +
+    `<style data-dsh-design-base>${DESIGN_DEPTH_BASE_STYLE}</style>` +
     payloadScript(payload) +
     bridgeScript(bridgeCode)
 

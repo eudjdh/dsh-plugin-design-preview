@@ -21,6 +21,8 @@ export interface UseReviewSyncOptions {
   readonly sessionId: string
   /** Host review key: the design file path (absolute when known). */
   readonly designPath: string | undefined
+  /** Workspace-relative design path; enables the non-logging mirror read. */
+  readonly workspacePath?: string
   /** Content revision tag; undefined while the document is loading. */
   readonly revision: string | undefined
   /** Local comment store key for this revision. */
@@ -65,6 +67,7 @@ export function useReviewSync(options: UseReviewSyncOptions): ReviewSyncApi {
     ctx,
     sessionId,
     designPath,
+    workspacePath,
     revision,
     commentKey,
     comments,
@@ -77,8 +80,8 @@ export function useReviewSync(options: UseReviewSyncOptions): ReviewSyncApi {
   } = options
 
   const transport = useMemo<ReviewTransport | undefined>(
-    () => createReviewTransport(ctx, sessionId),
-    [ctx, sessionId],
+    () => createReviewTransport(ctx, sessionId, { workspacePath }),
+    [ctx, sessionId, workspacePath],
   )
 
   const [status, setStatus] = useState<SyncStatus>('connecting')

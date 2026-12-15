@@ -105,6 +105,7 @@ export function setupCarousel(post: PostFrame, language: Language, onChange?: ()
   document.documentElement.appendChild(host)
 
   const name = (position: number): string => variants[position]?.getAttribute('data-variant') ?? `Variant ${position + 1}`
+  const names = (): string[] => variants.map((_, position) => name(position))
 
   const render = (): void => {
     variants.forEach((variant, position) => {
@@ -117,7 +118,7 @@ export function setupCarousel(post: PostFrame, language: Language, onChange?: ()
   }
 
   const announce = (): void => {
-    post({ v: 1, type: 'variant', variant: { count: variants.length, index, name: name(index) } })
+    post({ v: 1, type: 'variant', variant: { count: variants.length, index, name: name(index), names: names() } })
   }
 
   const go = (nextIndex: number): void => {
@@ -135,7 +136,7 @@ export function setupCarousel(post: PostFrame, language: Language, onChange?: ()
   announce()
 
   return {
-    state: () => ({ count: variants.length, index, name: name(index) }),
+    state: () => ({ count: variants.length, index, name: name(index), names: names() }),
     select(target) {
       const position = variants.findIndex((_, number) => name(number) === target)
       if (position < 0) return false

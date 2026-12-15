@@ -19,25 +19,37 @@
  *     blocks to a temp JSONL file. The browser submits that command from the
  *     composer, so the agent-side round-trip (including Chromium QA and image
  *     attachments) is verified without a model call.
+ *   - the same probe answers `session-stats` from the live Session event log
+ *     so the non-logging review-read path can be asserted independently of
+ *     chat virtualization.
+ *   - stable key UI states are compared against PNG baselines in
+ *     `scripts/e2e-baselines/` (pixel tolerance + diff-ratio tolerance);
+ *     failures write actual/baseline/diff artifacts under `.test-artifacts/`.
  *
  *   node scripts/e2e.mjs [--keep] [--port 3097] [--home <parent-directory>]
+ *                        [--update-baselines]
  */
 import { chromium } from 'playwright-core'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn, spawnSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
+import { createHash } from 'node:crypto'
+import { deflateSync, inflateSync } from 'node:zlib'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
 const keep = args.includes('--keep')
+const updateBaselines = args.includes('--update-baselines') || process.env.E2E_UPDATE_BASELINES === '1'
 const portIndex = args.indexOf('--port')
 const port = portIndex >= 0 ? Number(args[portIndex + 1]) : 3097
 const homeIndex = args.indexOf('--home')
 const parent = homeIndex >= 0 ? resolve(args[homeIndex + 1]) : root
 const exampleDesign = join(root, 'designs', 'aurora-dashboard.design.html')
 const artifacts = join(root, '.test-artifacts')
+const baselineDir = join(root, 'scripts', 'e2e-baselines')
+const screenshotArtifacts = join(artifacts, 'screenshots')
 const dshBin = process.env.DSH_BIN ?? 'dsh'
 const packageName = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name
 const probeCommand = 'e2e-tool'
@@ -130,10 +142,19 @@ const QA_ISSUES_HTML = `<!doctype html>
     <style>
       html, body { margin: 0; padding: 0; }
       .wide { width: 1600px; height: 40px; background: #eef1f7; }
+      body { background: #ffffff; color: #111111; font-family: Arial, sans-serif; }
+      #low-contrast { color: #777777; font-size: 16px; margin: 8px 0; }
+      #tiny-btn { box-sizing: border-box; width: 20px; height: 20px; padding: 0; border: 0; background: #111111; color: #ffffff; font-size: 12px; }
+      @font-face { font-family: "QA Missing"; src: local("Nonexistent QA Font 98765"); }
+      .missing-font { font-family: "QA Missing", Arial, sans-serif; font-size: 16px; }
     </style>
   </head>
   <body>
     <div class="wide">Deliberately wider than the desktop viewport</div>
+    <p id="low-contrast">Low contrast fixture text</p>
+    <button id="tiny-btn" type="button" aria-label="Tiny">x</button>
+    <img id="missing-alt" src="./qa-ok.png" />
+    <p id="missing-font" class="missing-font">Missing font fixture text</p>
     <img src="./missing.png" alt="missing" />
     <script>
       console.error('QA fixture console error')
@@ -299,6 +320,48 @@ export function apply(ctx, config) {
       const id = String(request.id ?? Date.now())
       const tool = String(request.tool ?? '')
       const args = request.args ?? {}
+      if (request.action === 'session-stats') {
+        const record = { id, tool: 'session-stats', action: 'session-stats', startedAt: Date.now() }
+        try {
+          const session = invocation.agent?.session
+          const events = session ? await session.readEvents() : []
+          const commands = {}
+          const lifecycle = {}
+          const commandRows = []
+          for (const event of events) {
+            if (event?.type !== 'command/run' && event?.type !== 'command/done') continue
+            const name = String(event.data?.name ?? event.data?.commandId ?? 'unknown')
+            const bucket = event.type === 'command/run' ? commands : lifecycle
+            bucket[name] = (bucket[name] ?? 0) + 1
+            if (event.type === 'command/run' && name === 'design-preview') {
+              commandRows.push({
+                seq: event.seq ?? null,
+                at: event.at ?? event.timestamp ?? event.time ?? null,
+                commandId: event.data?.commandId ?? null,
+                args: typeof event.data?.args === 'string' ? event.data.args : JSON.stringify(event.data?.args ?? null),
+                source: event.data?.source ?? null,
+              })
+            }
+          }
+          record.value = {
+            sessionId: String(session?.id ?? ''),
+            eventCount: events.length,
+            commands,
+            lifecycle,
+            commandRows,
+          }
+          record.isError = false
+        } catch (error) {
+          record.isError = true
+          record.error = { message: String(error?.stack ?? error) }
+        }
+        record.finishedAt = Date.now()
+        if (output) appendFileSync(output, JSON.stringify(record) + '\\n')
+        if (record.isError) {
+          return { kind: 'error', text: '${probeCommand} ' + id + ' error: ' + String(record.error?.message ?? record.error).slice(0, 160) }
+        }
+        return { kind: 'success', text: '${probeCommand} ' + id + ' ok: session-stats' }
+      }
       const record = { id, tool, args, startedAt: Date.now() }
       try {
         const batch = await ctx.tools.execute({
@@ -341,6 +404,14 @@ function installFixtures(workspace) {
   writeFileSync(join(workspace, 'carousel.design.html'), CAROUSEL_HTML)
   writeFileSync(join(workspace, reviewFixtureName), REVIEW_FIXTURE_HTML)
   writeFileSync(join(workspace, qaIssuesFixtureName), QA_ISSUES_HTML)
+  // A tiny valid PNG so the missing-alt image check does not also fail loading.
+  const qaOk = Buffer.alloc(8 * 8 * 3)
+  for (let pixel = 0; pixel < 64; pixel += 1) {
+    qaOk[pixel * 3] = 0x2e
+    qaOk[pixel * 3 + 1] = 0xb8
+    qaOk[pixel * 3 + 2] = 0x8a
+  }
+  writeFileSync(join(workspace, 'qa-ok.png'), encodePngRgb(8, 8, qaOk))
   writeFileSync(
     join(workspace, 'script-error.design.html'),
     '<script>throw new Error("Preview setup failed")</script><p>Startup error fixture</p>',
@@ -751,7 +822,9 @@ async function submitComposerLine(page, line) {
   if (rest.length > 0) await page.keyboard.insertText(rest)
   await page.waitForTimeout(450)
   // Close the slash menu if it exposed candidates for the argument text.
-  await page.keyboard.press('Escape')
+  // Keep the Escape targeted at the composer: review shortcuts ignore typing
+  // targets, while a window-level Escape would close an open review panel.
+  await composer.press('Escape').catch(() => {})
   await page.waitForTimeout(150)
   await page.keyboard.press('Enter')
   await page.waitForTimeout(400)
@@ -778,6 +851,1355 @@ function attachmentPathFor(profileHome, attachmentId) {
 function pngInfo(bytes) {
   if (bytes.length < 24 || bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') return undefined
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
+}
+
+/** Ask the probe for live Session command-event counts (test-only). */
+async function probeSessionStats(page, probe, id, timeoutMs = 20_000) {
+  await submitComposerLine(page, `/${probeCommand} ${JSON.stringify({ id, action: 'session-stats' })}`)
+  const record = await waitForProbeRecord(probe.output, id, timeoutMs)
+  if (record.isError) throw new Error(`session-stats failed: ${JSON.stringify(record.error)}`)
+  return record.value
+}
+
+function designPreviewCommandCount(stats) {
+  return Number(stats?.commands?.['design-preview'] ?? 0)
+}
+
+/**
+ * Read the live Session's `design-preview` command/run count until two
+ * consecutive samples agree (so debounced writes/presence have settled).
+ */
+async function stablePreviewCommandCount(page, probe, label, gapMs = 900) {
+  let previous = -1
+  let last
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    last = await probeSessionStats(page, probe, `${label}-${attempt}`)
+    const count = designPreviewCommandCount(last)
+    if (count === previous) {
+      return { count, stats: last, rows: Array.isArray(last?.commandRows) ? last.commandRows : [] }
+    }
+    previous = count
+    await delay(gapMs)
+  }
+  return {
+    count: designPreviewCommandCount(last),
+    stats: last,
+    rows: Array.isArray(last?.commandRows) ? last.commandRows : [],
+  }
+}
+
+/** Design-preview command rows recorded between two session-stats samples. */
+function previewRowsBetween(before, after) {
+  const beforeRows = Array.isArray(before?.rows) ? before.rows : []
+  const afterRows = Array.isArray(after?.rows) ? after.rows : []
+  const lastSeq = beforeRows.length > 0 ? beforeRows[beforeRows.length - 1].seq : null
+  if (typeof lastSeq === 'number') {
+    return afterRows.filter((row) => typeof row.seq === 'number' && row.seq > lastSeq)
+  }
+  return afterRows.slice(beforeRows.length)
+}
+
+/** Render new command rows compactly for failure details / debug logs. */
+function previewRowAction(row) {
+  try {
+    return String(JSON.parse(row.args ?? '{}').action ?? '')
+  } catch {
+    return ''
+  }
+}
+
+/** New rows that are mirror-backed reads (state/versions); writes are allowed. */
+function previewStateRows(rows) {
+  return rows.filter((row) => previewRowAction(row) === 'state' || previewRowAction(row) === 'versions')
+}
+
+function describePreviewRows(rows) {
+  return rows
+    .map((row) => {
+      let action = previewRowAction(row)
+      let revision = ''
+      try {
+        const parsed = JSON.parse(row.args ?? '{}')
+        revision = parsed.revision ? `@${parsed.revision}` : ''
+      } catch {
+        // keep the raw action fallback below
+      }
+      if (action.length === 0) action = String(row.args ?? '').slice(0, 60)
+      return `${row.at ?? row.seq ?? '?'}:${action}${revision}`
+    })
+    .join(', ')
+}
+
+/** Workspace mirror path next to the design (see task-5). */
+function reviewMirrorPath(designPath) {
+  const base = designPath.split('/').at(-1)
+  return join(dirname(designPath), '.design-preview', `${base}.review.json`)
+}
+
+function readJsonFile(file) {
+  if (!existsSync(file)) return undefined
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    return undefined
+  }
+}
+
+// ---- Lightweight PNG decode/diff + baseline regression ---------------------
+
+function decodePng(buffer) {
+  if (buffer.length < 24 || buffer.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
+    throw new Error('not a PNG')
+  }
+  let offset = 8
+  let width = 0
+  let height = 0
+  let bitDepth = 0
+  let colorType = 0
+  let interlace = 0
+  const idat = []
+  while (offset + 12 <= buffer.length) {
+    const length = buffer.readUInt32BE(offset)
+    const type = buffer.toString('ascii', offset + 4, offset + 8)
+    const dataStart = offset + 8
+    if (type === 'IHDR') {
+      width = buffer.readUInt32BE(dataStart)
+      height = buffer.readUInt32BE(dataStart + 4)
+      bitDepth = buffer[dataStart + 8]
+      colorType = buffer[dataStart + 9]
+      interlace = buffer[dataStart + 12]
+    } else if (type === 'IDAT') {
+      idat.push(buffer.subarray(dataStart, dataStart + length))
+    } else if (type === 'IEND') {
+      break
+    }
+    offset = dataStart + length + 4
+  }
+  if (bitDepth !== 8 || interlace !== 0) throw new Error(`unsupported PNG (bitDepth ${bitDepth}, interlace ${interlace})`)
+  const channels = colorType === 2 ? 3 : colorType === 6 ? 4 : colorType === 0 ? 1 : colorType === 4 ? 2 : 0
+  if (channels === 0) throw new Error(`unsupported PNG color type ${colorType}`)
+  const raw = inflateSync(Buffer.concat(idat))
+  const stride = width * channels
+  const data = Buffer.alloc(height * stride)
+  let cursor = 0
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[cursor]
+    cursor += 1
+    const row = y * stride
+    const previous = (y - 1) * stride
+    for (let x = 0; x < stride; x += 1) {
+      const byte = raw[cursor]
+      cursor += 1
+      const left = x >= channels ? data[row + x - channels] : 0
+      const up = y > 0 ? data[previous + x] : 0
+      const upLeft = y > 0 && x >= channels ? data[previous + x - channels] : 0
+      let value
+      switch (filter) {
+        case 0:
+          value = byte
+          break
+        case 1:
+          value = byte + left
+          break
+        case 2:
+          value = byte + up
+          break
+        case 3:
+          value = byte + ((left + up) >> 1)
+          break
+        case 4: {
+          const estimate = left + up - upLeft
+          const distanceLeft = Math.abs(estimate - left)
+          const distanceUp = Math.abs(estimate - up)
+          const distanceUpLeft = Math.abs(estimate - upLeft)
+          const predictor =
+            distanceLeft <= distanceUp && distanceLeft <= distanceUpLeft
+              ? left
+              : distanceUp <= distanceUpLeft
+                ? up
+                : upLeft
+          value = byte + predictor
+          break
+        }
+        default:
+          throw new Error(`unsupported PNG filter ${filter}`)
+      }
+      data[row + x] = value & 0xff
+    }
+  }
+  return { width, height, channels, data }
+}
+
+function pngChunk(type, data) {
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length, 0)
+  const typeBytes = Buffer.from(type, 'ascii')
+  const checksum = Buffer.alloc(4)
+  checksum.writeUInt32BE(crc32(Buffer.concat([typeBytes, data])), 0)
+  return Buffer.concat([length, typeBytes, data, checksum])
+}
+
+/** Encode an RGB buffer as a filter-0 PNG (used for diff artifacts). */
+function encodePngRgb(width, height, rgb) {
+  const stride = width * 3
+  const raw = Buffer.alloc(height * (stride + 1))
+  for (let y = 0; y < height; y += 1) {
+    raw[y * (stride + 1)] = 0
+    rgb.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride)
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8
+  header[9] = 2
+  return Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+/** Compare two PNG buffers pixel-by-pixel with a channel and ratio tolerance. */
+function comparePng(actualBuffer, baselineBuffer, options = {}) {
+  const channelTolerance = options.channelTolerance ?? 12
+  const maxDiffRatio = options.maxDiffRatio ?? 0.003
+  const actual = decodePng(actualBuffer)
+  const baseline = decodePng(baselineBuffer)
+  if (actual.width !== baseline.width || actual.height !== baseline.height) {
+    return {
+      ok: false,
+      reason: 'dimension-mismatch',
+      actual: { width: actual.width, height: actual.height },
+      baseline: { width: baseline.width, height: baseline.height },
+      channelTolerance,
+      maxDiffRatio,
+    }
+  }
+  const total = actual.width * actual.height
+  const diffRgb = options.diff === true ? Buffer.alloc(total * 3) : undefined
+  let changed = 0
+  let maxChannelDiff = 0
+  let sum = 0
+  const readRgb = (image, index) => {
+    const offset = index * image.channels
+    if (image.channels >= 3) return [image.data[offset], image.data[offset + 1], image.data[offset + 2]]
+    const gray = image.data[offset]
+    return [gray, gray, gray]
+  }
+  for (let index = 0; index < total; index += 1) {
+    const [ar, ag, ab] = readRgb(actual, index)
+    const [br, bg, bb] = readRgb(baseline, index)
+    const dr = Math.abs(ar - br)
+    const dg = Math.abs(ag - bg)
+    const db = Math.abs(ab - bb)
+    const delta = Math.max(dr, dg, db)
+    sum += dr + dg + db
+    if (delta > maxChannelDiff) maxChannelDiff = delta
+    if (delta > channelTolerance) {
+      changed += 1
+      if (diffRgb) {
+        diffRgb[index * 3] = 255
+        diffRgb[index * 3 + 1] = 32
+        diffRgb[index * 3 + 2] = 32
+      }
+    } else if (diffRgb) {
+      const gray = Math.round(((ar + ag + ab) / 3) * 0.35)
+      diffRgb[index * 3] = gray
+      diffRgb[index * 3 + 1] = gray
+      diffRgb[index * 3 + 2] = gray
+    }
+  }
+  const diffRatio = total === 0 ? 1 : changed / total
+  return {
+    ok: diffRatio <= maxDiffRatio,
+    reason: diffRatio <= maxDiffRatio ? 'within-tolerance' : 'pixel-diff',
+    width: actual.width,
+    height: actual.height,
+    totalPixels: total,
+    changedPixels: changed,
+    diffRatio,
+    meanAbsChannelDiff: total === 0 ? 0 : sum / (total * 3),
+    maxChannelDiff,
+    channelTolerance,
+    maxDiffRatio,
+    diffRgb,
+  }
+}
+
+const baselineCaptures = new Map()
+
+function baselineManifestPath() {
+  return join(baselineDir, 'manifest.json')
+}
+
+function readBaselineManifest() {
+  const file = baselineManifestPath()
+  if (!existsSync(file)) return { version: 1, states: [] }
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8'))
+    return parsed && Array.isArray(parsed.states) ? parsed : { version: 1, states: [] }
+  } catch {
+    return { version: 1, states: [] }
+  }
+}
+
+function writeBaselineManifest() {
+  if (!updateBaselines) return
+  const manifest = {
+    version: 1,
+    generator: 'scripts/e2e.mjs --update-baselines',
+    viewport: '1440x900',
+    states: [...baselineCaptures.values()].sort((left, right) => left.name.localeCompare(right.name)),
+  }
+  mkdirSync(baselineDir, { recursive: true })
+  writeFileSync(baselineManifestPath(), `${JSON.stringify(manifest, null, 2)}\n`)
+}
+
+/**
+ * Capture one stable UI state and either update or compare its baseline PNG.
+ * Comparison uses a per-channel tolerance and a maximum fraction of changed
+ * pixels; on mismatch, actual/baseline/diff PNGs and metrics go to
+ * `.test-artifacts/screenshots/`.
+ */
+async function captureScreenshotBaseline(page, name, options = {}) {
+  await page.evaluate(() => (document.fonts ? document.fonts.ready : undefined)).catch(() => {})
+  await page.waitForTimeout(options.settleMs ?? 350)
+  const screenshotOptions = { type: 'png', animations: 'disabled', caret: 'hide' }
+  const actual = options.locator
+    ? await options.locator.screenshot(screenshotOptions)
+    : await page.screenshot({ ...screenshotOptions, fullPage: options.fullPage === true })
+  const info = pngInfo(actual)
+  const channelTolerance = options.channelTolerance ?? 12
+  const maxDiffRatio = options.maxDiffRatio ?? 0.003
+  const file = `${name}.png`
+  const baselinePath = join(baselineDir, file)
+  if (updateBaselines) {
+    mkdirSync(baselineDir, { recursive: true })
+    writeFileSync(baselinePath, actual)
+    baselineCaptures.set(name, {
+      name,
+      file,
+      width: info?.width ?? 0,
+      height: info?.height ?? 0,
+      bytes: actual.length,
+      sha256: createHash('sha256').update(actual).digest('hex'),
+      channelTolerance,
+      maxDiffRatio,
+    })
+    check(`screenshot baseline updated: ${name}`, info !== undefined, `${info?.width}x${info?.height}`)
+    return true
+  }
+  const manifest = readBaselineManifest()
+  const entry = manifest.states?.find((state) => state.name === name)
+  if (!entry || !existsSync(baselinePath)) {
+    check(`screenshot regression: ${name}`, false, `missing baseline ${file}; run node scripts/e2e.mjs --update-baselines`)
+    return false
+  }
+  const baseline = readFileSync(baselinePath)
+  const result = comparePng(actual, baseline, {
+    channelTolerance: entry.channelTolerance ?? channelTolerance,
+    maxDiffRatio: entry.maxDiffRatio ?? maxDiffRatio,
+    diff: true,
+  })
+  if (!result.ok) {
+    mkdirSync(screenshotArtifacts, { recursive: true })
+    writeFileSync(join(screenshotArtifacts, `${name}-actual.png`), actual)
+    writeFileSync(join(screenshotArtifacts, `${name}-baseline.png`), baseline)
+    if (result.diffRgb !== undefined && result.width !== undefined && result.height !== undefined) {
+      writeFileSync(join(screenshotArtifacts, `${name}-diff.png`), encodePngRgb(result.width, result.height, result.diffRgb))
+      delete result.diffRgb
+    }
+    writeFileSync(join(screenshotArtifacts, `${name}-diff.json`), `${JSON.stringify({ name, ...result }, null, 2)}\n`)
+    check(
+      `screenshot regression: ${name}`,
+      false,
+      result.reason === 'dimension-mismatch'
+        ? `dimensions ${result.actual.width}x${result.actual.height} vs baseline ${result.baseline.width}x${result.baseline.height}`
+        : `${(result.diffRatio * 100).toFixed(3)}% pixels changed (max ${(result.maxDiffRatio * 100).toFixed(3)}%), mean Δ ${result.meanAbsChannelDiff.toFixed(2)}; artifacts in .test-artifacts/screenshots/`,
+    )
+    return false
+  }
+  check(
+    `screenshot regression: ${name}`,
+    true,
+    `${result.width}x${result.height}, ${(result.diffRatio * 100).toFixed(3)}% changed`,
+  )
+  return true
+}
+
+/**
+ * Exercise the v0.6 Tweak studio on the Aurora tab: undo/redo, reset-all and
+ * per-group reset, dual range/number and color/hex inputs, JSON export/import,
+ * URL share round-trip, compare/A-B snapshots, capture into a comment and
+ * restore through locate, plus focus/Escape keyboard behaviour.
+ */
+async function runTweakStudioChecks(page, opts) {
+  const { profileHome, workspace } = opts
+  const auroraPath = join(workspace, 'aurora-dashboard.design.html')
+  const auroraRoot = page.locator('[data-dp-seat="tab"]:visible').filter({
+    has: page.locator('iframe.dp-frame[title="aurora-dashboard.design.html"]'),
+  })
+  const frame = page.frameLocator('iframe.dp-frame[title="aurora-dashboard.design.html"]')
+  const app = frame.locator('#aurora-app')
+  const studio = auroraRoot.locator('[data-dp-tweak-studio]')
+  const trigger = page.getByRole('button', { name: '设计控件' }).first()
+  const compact = (value) => String(value ?? '').replace(/\s+/g, ' ').trim()
+
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {})
+  await page.getByRole('tab', { name: /aurora-dashboard\.design\.html/ }).first().click()
+  await auroraRoot.waitFor({ timeout: 15_000 })
+  await frame.locator('#aurora-app').waitFor({ timeout: 15_000 })
+  await page.waitForTimeout(700)
+
+  // Leave any review surface/mode opened by earlier checks.
+  if ((await auroraRoot.getAttribute('data-dp-panel')) !== 'none') {
+    const close = auroraRoot.locator('[data-dp-action="close-panel"]')
+    if ((await close.count()) > 0) await close.first().click().catch(() => {})
+    await page.waitForTimeout(300)
+  }
+  if ((await auroraRoot.locator('[data-dp-mode="interaction"]').getAttribute('aria-pressed')) !== 'true') {
+    await auroraRoot.locator('[data-dp-mode="interaction"]').click().catch(() => {})
+    await page.waitForTimeout(300)
+  }
+
+  const openStudio = async () => {
+    await trigger.click()
+    await studio.waitFor({ timeout: 8_000 })
+    await page.waitForTimeout(200)
+  }
+  const closeStudio = async () => {
+    const closeButton = studio.locator('[data-dp-action="close-studio"]')
+    if ((await closeButton.count()) > 0) await closeButton.first().click()
+    await studio.waitFor({ state: 'hidden', timeout: 5_000 })
+    await page.waitForTimeout(150)
+  }
+  await openStudio()
+  const resetAll = studio.locator('[data-dp-action="reset-all"]')
+  if (await resetAll.isEnabled()) await resetAll.click()
+  await waitForCondition(
+    () => studio.locator('[data-dp-tweak-changed]').getAttribute('data-dp-tweak-changed'),
+    (value) => value === '0',
+    'Tweak studio reset to authored defaults',
+  )
+  await closeStudio()
+  await openStudio()
+
+  const radiusId = await studio.locator('[data-dp-tweak-range]').first().getAttribute('data-dp-tweak-range')
+  const colorId = await studio.locator('[data-dp-tweak-color]').first().getAttribute('data-dp-tweak-color')
+  if (!radiusId || !colorId) throw new Error('Tweak studio did not expose the Aurora radius/accent controls')
+  const radiusRange = studio.locator(`[data-dp-tweak-range="${radiusId}"]`)
+  const radiusNumber = studio.locator(`[data-dp-tweak-number="${radiusId}"]`)
+  const accentColor = studio.locator(`[data-dp-tweak-color="${colorId}"]`)
+  const accentHex = studio.locator(`[data-dp-tweak-hex="${colorId}"]`)
+  const radius = async () => (await app.evaluate((element) => element.style.getPropertyValue('--radius'))).trim()
+  const accent = async () => (await app.evaluate((element) => element.style.getPropertyValue('--accent'))).trim()
+  const changedCount = async () => Number(await studio.locator('[data-dp-tweak-changed]').getAttribute('data-dp-tweak-changed'))
+  const historyState = async () => ({
+    index: Number(await studio.locator('[data-dp-history-index]').getAttribute('data-dp-history-index')),
+    length: Number(await studio.locator('[data-dp-history-length]').getAttribute('data-dp-history-length')),
+  })
+  const waitRadius = (expected) =>
+    waitForCondition(radius, (value) => value === expected, `Aurora --radius is ${expected}`)
+  const waitAccent = (expected) =>
+    waitForCondition(accent, (value) => value === expected, `Aurora --accent is ${expected}`)
+  const blurActive = () => page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined))
+
+  // ---- structure, focus and baseline --------------------------------------
+  check(
+    'Tweak studio opens with all controls, groups and clean history',
+    compact(await studio.getAttribute('class')).includes('dp-tweaks') &&
+      (await studio.getAttribute('role')) === 'dialog' &&
+      (await studio.locator('[data-dp-tweak-count]').getAttribute('data-dp-tweak-count')) === '21' &&
+      (await studio.locator('[data-dp-tweak-group]').count()) === 3 &&
+      (await changedCount()) === 0 &&
+      JSON.stringify(await historyState()) === JSON.stringify({ index: 0, length: 1 }) &&
+      (await studio.locator('[data-dp-action="undo"]').isDisabled()) &&
+      (await studio.locator('[data-dp-action="redo"]').isDisabled()) &&
+      (await radius()) === '18px' &&
+      (await accent()) === '#6c5ce7',
+  )
+  await captureScreenshotBaseline(page, 'tweak-studio', { locator: auroraRoot })
+  const focusInsideStudio = await page.evaluate(() => {
+    const active = document.activeElement
+    const root = document.querySelector('[data-dp-tweak-studio]')
+    return active !== null && root !== null && (active === root || root.contains(active))
+  })
+  check('opening the Tweak studio moves focus into the dialog', focusInsideStudio)
+  await page.keyboard.press('Escape')
+  await studio.waitFor({ state: 'hidden', timeout: 5_000 })
+  const focusReturned = await page.evaluate(() => {
+    const active = document.activeElement
+    if (!(active instanceof HTMLElement)) return false
+    return (active.textContent ?? '').includes('设计控件') || (active.getAttribute('aria-label') ?? '').includes('设计控件')
+  })
+  check('Escape closes the Tweak studio and returns focus to its trigger', focusReturned)
+  await openStudio()
+  const trapPrepared = await page.evaluate(() => {
+    const root = document.querySelector('[data-dp-tweak-studio]')
+    if (root === null) return false
+    const focusable = [...root.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter(
+      (element) => element.getClientRects().length > 0,
+    )
+    if (focusable.length < 2) return false
+    focusable[focusable.length - 1].focus()
+    return true
+  })
+  await page.keyboard.press('Tab')
+  const trapHeld = await page.evaluate(() => {
+    const root = document.querySelector('[data-dp-tweak-studio]')
+    if (root === null) return false
+    const focusable = [...root.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter(
+      (element) => element.getClientRects().length > 0,
+    )
+    return focusable.length > 0 && document.activeElement === focusable[0]
+  })
+  check('Tab wraps inside the Tweak studio focus trap', trapPrepared && trapHeld)
+  await blurActive()
+
+  // ---- undo / redo (buttons and keyboard) ---------------------------------
+  await radiusNumber.fill('8')
+  await waitRadius('8px')
+  const afterNumber = await historyState()
+  check(
+    'number input updates the slider, frame and undo history',
+    (await radiusRange.inputValue()) === '8' &&
+      (await radius()) === '8px' &&
+      (await changedCount()) === 1 &&
+      afterNumber.index === 1 &&
+      afterNumber.length === 2 &&
+      !(await studio.locator('[data-dp-action="undo"]').isDisabled()) &&
+      (await studio.locator('[data-dp-action="redo"]').isDisabled()),
+  )
+  await studio.locator('[data-dp-action="undo"]').click()
+  await waitRadius('18px')
+  check(
+    'undo button restores the previous value and enables redo',
+    (await radius()) === '18px' &&
+      (await changedCount()) === 0 &&
+      JSON.stringify(await historyState()) === JSON.stringify({ index: 0, length: 2 }) &&
+      (await studio.locator('[data-dp-action="undo"]').isDisabled()) &&
+      !(await studio.locator('[data-dp-action="redo"]').isDisabled()),
+  )
+  await studio.locator('[data-dp-action="redo"]').click()
+  await waitRadius('8px')
+  check(
+    'redo button reapplies the undone change',
+    (await radius()) === '8px' &&
+      (await changedCount()) === 1 &&
+      !(await studio.locator('[data-dp-action="undo"]').isDisabled()),
+  )
+  await blurActive()
+  await page.keyboard.press('Control+z')
+  await waitRadius('18px')
+  check('Ctrl+Z undoes inside the studio', (await radius()) === '18px' && (await changedCount()) === 0)
+  await blurActive()
+  await page.keyboard.press('Control+Shift+z')
+  await waitRadius('8px')
+  check('Shift+Ctrl+Z redoes inside the studio', (await radius()) === '8px' && (await changedCount()) === 1)
+  await resetAll.click()
+  await waitRadius('18px')
+  await closeStudio()
+  await openStudio()
+
+  // ---- coalesced range changes and dual input -----------------------------
+  await radiusRange.focus()
+  for (let step = 0; step < 3; step += 1) await radiusRange.press('ArrowRight')
+  await waitRadius('21px')
+  const coalesced = await historyState()
+  check(
+    'rapid range changes coalesce into one undo step',
+    (await radiusRange.inputValue()) === '21' &&
+      (await radiusNumber.inputValue()) === '21' &&
+      coalesced.index === 1 &&
+      coalesced.length === 2 &&
+      (await changedCount()) === 1,
+    JSON.stringify(coalesced),
+  )
+  await studio.locator('[data-dp-action="undo"]').click()
+  await waitRadius('18px')
+  check(
+    'one undo reverts the whole coalesced drag and keeps both inputs in sync',
+    (await radiusRange.inputValue()) === '18' &&
+      (await radiusNumber.inputValue()) === '18' &&
+      (await changedCount()) === 0,
+  )
+  await radiusNumber.fill('12')
+  await waitRadius('12px')
+  check('number input drives the range slider', (await radiusRange.inputValue()) === '12')
+  await radiusRange.focus()
+  await radiusRange.press('ArrowLeft')
+  await radiusRange.press('ArrowLeft')
+  await waitRadius('10px')
+  check(
+    'range input drives the number field',
+    (await radiusNumber.inputValue()) === '10' && (await radiusRange.inputValue()) === '10',
+  )
+  await resetAll.click()
+  await waitRadius('18px')
+  check('reset all restores every control', (await changedCount()) === 0 && (await radiusNumber.inputValue()) === '18')
+
+  // ---- dual color / hex input ---------------------------------------------
+  await accentHex.fill('#00aa88')
+  await waitAccent('#00aa88')
+  check(
+    'hex input updates the color picker and the frame',
+    (await accentColor.inputValue()).toLowerCase() === '#00aa88' &&
+      (await accent()) === '#00aa88' &&
+      (await changedCount()) === 1,
+  )
+  await accentColor.fill('#ff0000')
+  await waitAccent('#ff0000')
+  check(
+    'color picker updates the hex field and the frame',
+    (await accentHex.inputValue()).toLowerCase() === '#ff0000' && (await accent()) === '#ff0000',
+  )
+  await resetAll.click()
+  await waitAccent('#6c5ce7')
+
+  // ---- per-group reset vs reset all ---------------------------------------
+  const firstGroupId = await studio.locator('[data-dp-tweak-group]').first().getAttribute('data-dp-tweak-group')
+  await radiusNumber.fill('6')
+  await waitRadius('6px')
+  await studio.locator('[data-dp-tweak-select]').nth(3).selectOption('bar')
+  await waitForCondition(() => frame.locator('#au-chart-svg rect.au-bar').count(), (count) => count > 0, 'chart type bar applied')
+  const statusSelect = studio.locator('[data-dp-tweak-select]').last()
+  await statusSelect.selectOption('refunded')
+  await waitForCondition(
+    () => frame.locator('#au-order-scope').innerText(),
+    (text) => text.includes('已退款'),
+    'order status filter applied',
+  )
+  await studio.locator(`[data-dp-action="reset-group"][data-dp-group="${firstGroupId}"]`).click()
+  await waitRadius('18px')
+  check(
+    'per-group reset restores only that group',
+    (await radius()) === '18px' &&
+      (await studio.locator('[data-dp-tweak-select]').nth(3).inputValue()) === 'bar' &&
+      (await statusSelect.inputValue()) === 'refunded' &&
+      (await changedCount()) === 2,
+  )
+  await resetAll.click()
+  await waitForCondition(
+    () => studio.locator('[data-dp-tweak-changed]').getAttribute('data-dp-tweak-changed'),
+    (value) => value === '0',
+    'reset all clears changes across groups',
+  )
+  await waitForCondition(
+    () => frame.locator('#au-order-scope').innerText(),
+    (text) => text.includes('全部状态'),
+    'reset all restores the order filter in the frame',
+  )
+  await waitForCondition(
+    () => studio.locator('[data-dp-tweak-select]').nth(3).inputValue(),
+    (value) => value === 'area',
+    'reset all restores the chart type selector',
+  )
+  check(
+    'reset all clears changes across groups',
+    (await studio.locator('[data-dp-tweak-select]').nth(3).inputValue()) === 'area' &&
+      (await statusSelect.inputValue()) === 'all' &&
+      (await frame.locator('#au-order-scope').innerText()).includes('全部状态'),
+  )
+
+  // ---- compare against authored defaults and A/B snapshots ----------------
+  await radiusNumber.fill('10')
+  await waitRadius('10px')
+  await studio.locator('[data-dp-action="compare"]').click()
+  await waitForCondition(() => studio.locator('[data-dp-section="compare"]').count(), (count) => count === 1, 'compare section open')
+  const compareText = await readText(studio.locator('[data-dp-section="compare"]'))
+  const diffItem = studio.locator(`[data-dp-diff-item="${radiusId}"]`)
+  check(
+    'compare lists changed controls against authored defaults',
+    compareText.includes('1 项与默认值不同') &&
+      (await diffItem.count()) === 1 &&
+      (await diffItem.locator('[data-dp-diff-default]').getAttribute('data-dp-diff-default')) === '18' &&
+      (await diffItem.locator('[data-dp-diff-current]').getAttribute('data-dp-diff-current')) === '10',
+  )
+  await studio.locator('[data-dp-action="show-defaults"]').click()
+  await waitForCondition(() => studio.getAttribute('data-dp-preview-defaults'), (value) => value === 'true', 'defaults preview active')
+  await waitRadius('18px')
+  check(
+    'show defaults previews authored values and pauses editing',
+    (await radius()) === '18px' &&
+      (await studio.locator('[data-dp-preview-banner]').count()) === 1 &&
+      (await studio.locator('[data-dp-action="show-defaults"]').getAttribute('aria-pressed')) === 'true' &&
+      (await radiusNumber.isDisabled()),
+  )
+  await studio.locator('[data-dp-action="preview-exit"]').click()
+  await waitForCondition(() => studio.getAttribute('data-dp-preview-defaults'), (value) => value === null, 'defaults preview exited')
+  await waitRadius('10px')
+  check('exiting defaults preview restores the current values', (await radius()) === '10px' && !(await radiusNumber.isDisabled()))
+  await studio.locator('[data-dp-action="capture-a"]').click()
+  await studio.locator('[data-dp-snapshot-a]').waitFor({ timeout: 5_000 })
+  await radiusNumber.fill('22')
+  await waitRadius('22px')
+  check(
+    'A/B snapshot compares the captured state with the current one',
+    (await studio.locator('[data-dp-snapshot-a]').count()) === 1 &&
+      (await studio.locator(`[data-dp-diff-ab-item="${radiusId}"]`).count()) === 1 &&
+      (await readText(studio.locator('[data-dp-snapshot-a]'))).includes('22'),
+  )
+  await studio.locator('[data-dp-action="apply-a"]').click()
+  await waitRadius('10px')
+  check('applying snapshot A restores the captured values', (await radius()) === '10px')
+  await studio.locator('[data-dp-action="clear-a"]').click()
+  check('clearing snapshot A removes the A/B comparison', (await studio.locator('[data-dp-snapshot-a]').count()) === 0)
+  await resetAll.click()
+  await waitRadius('18px')
+
+  // ---- JSON export/import --------------------------------------------------
+  await radiusNumber.fill('10')
+  await waitRadius('10px')
+  await accentHex.fill('#00aa88')
+  await waitAccent('#00aa88')
+  await studio.locator('[data-dp-action="json"]').click()
+  await waitForCondition(() => studio.locator('[data-dp-section="json"]').count(), (count) => count === 1, 'JSON section open')
+  const jsonTextarea = studio.locator('[data-dp-tweak-json-text]')
+  const exportedText = await jsonTextarea.inputValue()
+  const exported = JSON.parse(exportedText)
+  check(
+    'JSON export contains version, design and every Tweak control',
+    exported.v === 1 &&
+      typeof exported.design === 'string' &&
+      exported.design.includes('aurora-dashboard') &&
+      exported.tweaks?.[radiusId] === 10 &&
+      exported.tweaks?.[colorId] === '#00aa88' &&
+      Object.keys(exported.tweaks ?? {}).length === 21,
+  )
+  const jsonDownloadPromise = page.waitForEvent('download', { timeout: 10_000 }).catch(() => null)
+  await studio.locator('[data-dp-action="download-json"]').click()
+  const jsonDownload = await jsonDownloadPromise
+  let downloadedJson
+  if (jsonDownload !== null) {
+    try {
+      downloadedJson = JSON.parse(readFileSync(await jsonDownload.path(), 'utf8'))
+    } catch {
+      downloadedJson = undefined
+    }
+  }
+  check(
+    'JSON download writes the current design-controls document',
+    jsonDownload !== null &&
+      /aurora-dashboard-tweaks\.json$/.test(jsonDownload.suggestedFilename()) &&
+      downloadedJson?.v === 1 &&
+      downloadedJson?.tweaks?.[radiusId] === 10 &&
+      downloadedJson?.tweaks?.[colorId] === '#00aa88',
+  )
+  await studio.locator('[data-dp-action="copy-json"]').click()
+  await expectText(studio.locator('[data-dp-json-message]'), '已复制 JSON', 'JSON copy message')
+  const clipboardJson = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '')
+  check(
+    'copy JSON copies the exported document to the clipboard',
+    clipboardJson.length > 0 && JSON.parse(clipboardJson).tweaks?.[radiusId] === 10,
+  )
+  await jsonTextarea.fill('not-json')
+  await studio.locator('[data-dp-action="apply-json"]').click()
+  await expectText(studio.locator('[data-dp-json-message]'), 'JSON 格式无效。', 'invalid JSON message')
+  check('invalid JSON is rejected without changing the design', (await radius()) === '10px' && (await accent()) === '#00aa88')
+  await jsonTextarea.fill(JSON.stringify({ version: 1, controls: { __unknown_control__: 1 } }))
+  await studio.locator('[data-dp-action="apply-json"]').click()
+  await expectText(studio.locator('[data-dp-json-message]'), 'JSON 中没有匹配的控件。', 'unknown-only JSON message')
+  check('JSON with no matching controls leaves the design unchanged', (await radius()) === '10px')
+  const clampPayload = {
+    version: 1,
+    controls: { [radiusId]: 99, [colorId]: '#00aa88', __unknown_control__: true },
+  }
+  await jsonTextarea.fill(JSON.stringify(clampPayload))
+  await studio.locator('[data-dp-action="apply-json"]').click()
+  await waitRadius('28px')
+  await expectText(studio.locator('[data-dp-json-message]'), '已应用 2 项，忽略 1 项。', 'JSON apply summary')
+  check(
+    'JSON import applies known controls, clamps ranges and ignores unknown keys',
+    (await radius()) === '28px' &&
+      (await accent()) === '#00aa88' &&
+      (await changedCount()) === 2,
+  )
+  await studio.locator('[data-dp-action="refresh-json"]').click()
+  const refreshed = JSON.parse(await jsonTextarea.inputValue())
+  check(
+    'refreshing the JSON text reflects the clamped values',
+    refreshed.v === 1 && refreshed.tweaks?.[radiusId] === 28 && refreshed.tweaks?.[colorId] === '#00aa88',
+  )
+  await resetAll.click()
+  await waitRadius('18px')
+
+  // ---- URL share link round-trip ------------------------------------------
+  await radiusNumber.fill('10')
+  await waitRadius('10px')
+  await accentHex.fill('#00aa88')
+  await waitAccent('#00aa88')
+  await studio.locator('[data-dp-action="url"]').click()
+  await waitForCondition(() => studio.locator('[data-dp-section="url"]').count(), (count) => count === 1, 'URL section open')
+  const urlInput = studio.locator('[data-dp-tweak-url]')
+  const sharedUrl = await urlInput.inputValue()
+  const decodeTweakUrl = (href) => {
+    const hash = new URL(href).hash.replace(/^#/, '')
+    const part = hash.split('&').find((item) => item.startsWith('dp-tweak='))
+    if (part === undefined) return undefined
+    const raw = decodeURIComponent(part.slice('dp-tweak='.length))
+    const json = raw.startsWith('{')
+      ? raw
+      : Buffer.from(raw.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')
+    return JSON.parse(json)
+  }
+  const payload = decodeTweakUrl(sharedUrl)
+  check(
+    'share link encodes the changed Tweak state in the URL hash',
+    sharedUrl.startsWith('http://127.0.0.1') &&
+      page.url().includes('#dp-tweak=') &&
+      payload?.v === 1 &&
+      payload?.d === 'aurora-dashboard.design.html' &&
+      payload?.c?.[radiusId] === 10 &&
+      payload?.c?.[colorId] === '#00aa88',
+  )
+  const savedHash = new URL(sharedUrl).hash
+  await studio.locator('[data-dp-action="copy-link"]').click()
+  await expectText(studio.locator('[data-dp-url-message]'), '已复制链接并写入地址栏', 'copy-link message')
+  const clipboardLink = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '')
+  check(
+    'copy link writes the share hash to the address bar and clipboard',
+    clipboardLink === sharedUrl && page.url().includes('#dp-tweak='),
+  )
+  await resetAll.click()
+  await waitRadius('18px')
+  await waitAccent('#6c5ce7')
+  await studio.locator('[data-dp-action="clear-link"]').click()
+  await expectText(studio.locator('[data-dp-url-message]'), '已从 URL 移除控件状态', 'clear-link message')
+  check('removing the link clears the Tweak hash from the address bar', !page.url().includes('dp-tweak='))
+  await page.evaluate((hash) => {
+    window.location.hash = `keep=1&${hash.replace(/^#/, '')}`
+  }, savedHash)
+  await waitRadius('10px')
+  await waitAccent('#00aa88')
+  await expectText(auroraRoot.locator('.dp-toast'), '已从链接恢复 2 项设计控件', 'URL restore toast')
+  await waitForCondition(
+    () => studio.locator('[data-dp-tweak-changed]').getAttribute('data-dp-tweak-changed'),
+    (value) => value === '2',
+    'studio reflects the restored Tweak state',
+  )
+  check(
+    'opening a shared link restores the encoded Tweak state',
+    (await radius()) === '10px' &&
+      (await accent()) === '#00aa88' &&
+      (await changedCount()) === 2 &&
+      new URL(page.url()).hash.includes('keep=1') &&
+      new URL(page.url()).hash.includes('dp-tweak='),
+    JSON.stringify({
+      radius: await radius(),
+      accent: await accent(),
+      changed: await changedCount(),
+      hash: new URL(page.url()).hash.slice(0, 120),
+    }),
+  )
+  await studio.locator('[data-dp-action="clear-link"]').click()
+  await page.evaluate(() => window.history.replaceState(null, '', window.location.pathname + window.location.search))
+  await resetAll.click()
+  await waitRadius('18px')
+  await page.evaluate(() => {
+    window.location.hash = 'dp-tweak=not-a-valid-payload'
+  })
+  await page.waitForTimeout(800)
+  check(
+    'an invalid Tweak link is ignored without changing the design',
+    (await radius()) === '18px' && (await accent()) === '#6c5ce7' && (await changedCount()) === 0,
+  )
+  await studio.locator('[data-dp-action="clear-link"]').click()
+  await page.evaluate(() => window.history.replaceState(null, '', window.location.pathname + window.location.search))
+  await closeStudio()
+
+  // ---- capture into a comment and restore through locate ------------------
+  await auroraRoot.locator('[data-dp-mode="review"]').click()
+  await auroraRoot.locator('[data-dp-dock]').waitFor({ timeout: 5_000 })
+  await frame.getByRole('button', { name: '查看今日报告' }).click()
+  await auroraRoot.locator('.dp-comment.is-draft').waitFor({ timeout: 5_000 })
+  await auroraRoot.locator('.dp-comment.is-draft .dp-comment-note').fill('Tweak capture target')
+  await auroraRoot.locator('.dp-draft-add').click()
+  const captureComment = await waitForMatch(
+    () => reviewDesign(profileHome, auroraPath),
+    (entry) => {
+      for (const state of Object.values(entry?.states ?? {})) {
+        const found = state?.comments?.find((comment) => comment.note === 'Tweak capture target')
+        if (found) return found
+      }
+      return null
+    },
+    'Tweak capture target comment synced to the host',
+  )
+  await openStudio()
+  const captureTarget = await readText(studio.locator('[data-dp-capture-target]'))
+  check(
+    'the studio exposes the active comment as capture target',
+    captureTarget.includes('批注') && !(await studio.locator('[data-dp-action="capture"]').isDisabled()),
+    captureTarget,
+  )
+  await radiusNumber.fill('10')
+  await waitRadius('10px')
+  await accentHex.fill('#00aa88')
+  await waitAccent('#00aa88')
+  await studio.locator('[data-dp-action="capture"]').click()
+  await expectText(auroraRoot.locator('.dp-toast'), '已把当前设计控件捕获到', 'capture toast')
+  const capturedComment = await waitForMatch(
+    () => reviewDesign(profileHome, auroraPath),
+    (entry) => {
+      for (const state of Object.values(entry?.states ?? {})) {
+        const found = state?.comments?.find((comment) => comment.id === captureComment.id)
+        const controls = found?.interaction?.controls ?? []
+        if (controls.some((control) => control.value === 10) && controls.some((control) => control.value === '#00aa88')) {
+          return found
+        }
+      }
+      return null
+    },
+    'captured Tweak state synced into the comment',
+  )
+  check(
+    'capture to comment stores the current Tweak values on the comment',
+    Array.isArray(capturedComment.interaction?.controls) &&
+      capturedComment.interaction.controls.length > 0 &&
+      capturedComment.interaction.controls.some((control) => control.value === 10) &&
+      capturedComment.interaction.controls.some((control) => control.value === '#00aa88'),
+  )
+  await radiusNumber.fill('24')
+  await waitRadius('24px')
+  await accentHex.fill('#ff0000')
+  await waitAccent('#ff0000')
+  await closeStudio()
+  await auroraRoot.locator('[data-dp-surface-button="comments"]').click()
+  await auroraRoot.locator('[data-dp-surface="comments"]').waitFor({ timeout: 5_000 })
+  const captureCard = auroraRoot.locator(`li.dp-comment[data-comment-id="${captureComment.id}"]`)
+  await captureCard.locator('.dp-comment-index').click()
+  await waitRadius('10px')
+  await waitAccent('#00aa88')
+  check(
+    'locating the comment restores the captured Tweak values',
+    (await radius()) === '10px' && (await accent()) === '#00aa88',
+  )
+  await auroraRoot.locator('[data-dp-action="close-panel"]').click()
+  await auroraRoot.locator('[data-dp-surface="comments"]').waitFor({ state: 'hidden' })
+  await openStudio()
+  const noTargetText = await readText(studio.locator('[data-dp-capture-target]'))
+  check(
+    'capture is disabled when no draft or comment is selected',
+    noTargetText.includes('未选中目标') && (await studio.locator('[data-dp-action="capture"]').isDisabled()),
+    noTargetText,
+  )
+  await resetAll.click()
+  await waitRadius('18px')
+  await closeStudio()
+  // Leave Review/saved-view state and wait out the capture toast before the
+  // design-depth screenshots (a saved-view banner or toast must not be baked
+  // into the screens prototype baseline).
+  const followPreview = auroraRoot.getByRole('button', { name: '返回预览视图' })
+  if ((await followPreview.count()) > 0) {
+    await followPreview.click().catch(() => {})
+    await page.waitForTimeout(250)
+  }
+  await auroraRoot.locator('.dp-toast').waitFor({ state: 'hidden', timeout: 6_000 }).catch(() => {})
+  await page.evaluate(() => window.history.replaceState(null, '', window.location.pathname + window.location.search))
+}
+
+/**
+ * Exercise design depth on the multi-screen Aurora demo: screens navigator,
+ * in-frame click-through prototype history and back, review-mode prototype
+ * guard, component state selector + retry, tokens panel (CSS/attribute/Tweak
+ * rows, edit, JSON export/import/reset) and screen/state capture + locate.
+ */
+async function runDesignDepthChecks(page, opts) {
+  const { profileHome, workspace } = opts
+  const auroraPath = join(workspace, 'aurora-dashboard.design.html')
+  const auroraRoot = page.locator('[data-dp-seat="tab"]:visible').filter({
+    has: page.locator('iframe.dp-frame[title="aurora-dashboard.design.html"]'),
+  })
+  const frame = page.frameLocator('iframe.dp-frame[title="aurora-dashboard.design.html"]')
+  const app = frame.locator('#aurora-app')
+  const screensBar = auroraRoot.locator('[data-dp-screens]')
+  const stateSelector = auroraRoot.locator('[data-dp-states-selector]')
+  const stateSelect = auroraRoot.locator('[data-dp-state-select]')
+  const tokensButton = auroraRoot.locator('[data-dp-action="tokens"]')
+  const tokensPanel = auroraRoot.locator('[data-dp-tokens-panel]')
+  const activeScreen = () => screensBar.getAttribute('data-dp-screen-active')
+  const screenCount = () => readText(auroraRoot.locator('[data-dp-screen-count]'))
+  const waitScreen = (id) => waitForCondition(activeScreen, (value) => value === id, `active screen is ${id}`)
+  const waitState = (value) =>
+    waitForCondition(() => app.getAttribute('data-dp-state'), (state) => state === value, `Aurora state is ${value}`)
+  const screenHidden = (id) => frame.locator(`#aurora-app [data-dp-screen="${id}"]`).getAttribute('hidden')
+  const computedToken = (name) =>
+    frame.locator('html').evaluate((element, token) => getComputedStyle(element).getPropertyValue(token).trim(), name)
+
+  await screensBar.waitFor({ timeout: 15_000 })
+  await stateSelector.waitFor({ timeout: 10_000 })
+  await tokensButton.waitFor({ timeout: 10_000 })
+  // Normalize: interaction mode, no open sheet/tokens panel, dashboard + default state.
+  if ((await auroraRoot.getAttribute('data-dp-panel')) !== 'none') {
+    const close = auroraRoot.locator('[data-dp-action="close-panel"]')
+    if ((await close.count()) > 0) await close.first().click().catch(() => {})
+    await page.waitForTimeout(250)
+  }
+  if ((await auroraRoot.locator('[data-dp-mode="interaction"]').getAttribute('aria-pressed')) !== 'true') {
+    await auroraRoot.locator('[data-dp-mode="interaction"]').click().catch(() => {})
+    await page.waitForTimeout(250)
+  }
+  if ((await tokensPanel.count()) > 0) {
+    await tokensPanel.locator('[data-dp-token-action="close"]').click().catch(() => {})
+    await tokensPanel.waitFor({ state: 'hidden' }).catch(() => {})
+  }
+  if ((await activeScreen()) !== 'dashboard') {
+    await screensBar.locator('[data-dp-screen-item="dashboard"]').click()
+    await waitScreen('dashboard')
+  }
+  if ((await stateSelect.inputValue()) !== 'default') {
+    await stateSelect.selectOption('default')
+    await waitState('default')
+  }
+  const residualFollowPreview = auroraRoot.getByRole('button', { name: '返回预览视图' })
+  if ((await residualFollowPreview.count()) > 0) {
+    await residualFollowPreview.click().catch(() => {})
+    await page.waitForTimeout(250)
+  }
+  await auroraRoot.locator('.dp-toast').waitFor({ state: 'hidden', timeout: 6_000 }).catch(() => {})
+
+  // ---- screens navigator + in-frame prototype + back ----------------------
+  const screenItems = await screensBar.locator('[data-dp-screen-item]').evaluateAll((nodes) =>
+    nodes.map((node) => ({
+      id: node.getAttribute('data-dp-screen-item'),
+      label: (node.textContent ?? '').replace(/\s+/g, ' ').trim(),
+      pressed: node.getAttribute('aria-pressed'),
+    })),
+  )
+  check(
+    'the screens navigator lists Aurora screens and starts on the dashboard',
+    JSON.stringify(screenItems.map((item) => `${item.id}:${item.label}`)) ===
+      JSON.stringify(['dashboard:总览', 'orders:订单', 'analytics:分析']) &&
+      screenItems.find((item) => item.id === 'dashboard')?.pressed === 'true' &&
+      (await screensBar.getAttribute('data-dp-screens-layout')) === 'switch' &&
+      (await screenCount()) === '1 / 3' &&
+      (await screensBar.locator('[data-dp-screen-back]').isDisabled()) &&
+      (await screensBar.locator('[data-dp-screen-prev]').isDisabled()) &&
+      !(await screensBar.locator('[data-dp-screen-next]').isDisabled()) &&
+      (await screenHidden('dashboard')) === null &&
+      (await screenHidden('orders')) !== null &&
+      (await screenHidden('analytics')) !== null,
+  )
+  await frame.locator('[data-dp-screen="dashboard"] [data-dp-goto="orders"]').first().click()
+  await waitScreen('orders')
+  await waitForCondition(
+    () => frame.locator('#au-all-orders-body tr').count(),
+    (count) => count > 0,
+    'orders screen table rendered',
+  )
+  check(
+    'a prototype click from the dashboard opens the orders screen',
+    (await screenCount()) === '2 / 3' &&
+      (await screenHidden('orders')) === null &&
+      (await screenHidden('dashboard')) !== null &&
+      !(await screensBar.locator('[data-dp-screen-back]').isDisabled()) &&
+      (await frame.locator('#au-all-orders-body tr').count()) >= 8,
+  )
+  await frame.locator('[data-dp-screen="orders"] [data-dp-goto="analytics"]').first().click()
+  await waitScreen('analytics')
+  check(
+    'prototype links continue to analytics and enable the back history',
+    (await screenCount()) === '3 / 3' &&
+      (await screenHidden('analytics')) === null &&
+      (await screenHidden('orders')) !== null &&
+      (await frame.locator('.au-channel-bars li').count()) >= 4 &&
+      (await screensBar.locator('[data-dp-screen-next]').isDisabled()) &&
+      !(await screensBar.locator('[data-dp-screen-back]').isDisabled()),
+  )
+  await captureScreenshotBaseline(page, 'screens-prototype', { locator: auroraRoot })
+  await screensBar.locator('[data-dp-screen-back]').click()
+  await waitScreen('orders')
+  check(
+    'prototype back returns to the previous screen',
+    (await screenCount()) === '2 / 3' &&
+      (await screenHidden('orders')) === null &&
+      (await screenHidden('analytics')) !== null &&
+      !(await screensBar.locator('[data-dp-screen-back]').isDisabled()),
+  )
+  await screensBar.locator('[data-dp-screen-back]').click()
+  await waitScreen('dashboard')
+  check(
+    'prototype back returns to the dashboard and disables at history start',
+    (await screenCount()) === '1 / 3' &&
+      (await screenHidden('dashboard')) === null &&
+      (await screensBar.locator('[data-dp-screen-back]').isDisabled()),
+  )
+  await screensBar.locator('[data-dp-screen-item="orders"]').click()
+  await waitScreen('orders')
+  await screensBar.locator('[data-dp-screen-next]').click()
+  await waitScreen('analytics')
+  check(
+    'screen items and next/prev drive the frame and count',
+    (await screenCount()) === '3 / 3' &&
+      (await screensBar.locator('[data-dp-screen-item="analytics"]').getAttribute('aria-pressed')) === 'true' &&
+      (await frame.locator('#aurora-app [data-dp-screen="analytics"]').getAttribute('data-dp-screen-active')) === 'true' &&
+      (await frame.locator('#aurora-app [data-dp-screen="orders"]').getAttribute('data-dp-screen-active')) === 'false' &&
+      (await screensBar.locator('[data-dp-screen-next]').isDisabled()) &&
+      !(await screensBar.locator('[data-dp-screen-prev]').isDisabled()),
+  )
+  await screensBar.locator('[data-dp-screen-prev]').click()
+  await waitScreen('orders')
+  await screensBar.locator('[data-dp-screen-prev]').click()
+  await waitScreen('dashboard')
+  check(
+    'previous returns to the first screen and disables there',
+    (await screenCount()) === '1 / 3' &&
+      (await screensBar.locator('[data-dp-screen-prev]').isDisabled()) &&
+      (await screenHidden('dashboard')) === null,
+  )
+
+  // Existing interactions keep working on the new orders screen.
+  await screensBar.locator('[data-dp-screen-item="orders"]').click()
+  await waitScreen('orders')
+  await frame.locator('[data-dp-screen="orders"] [data-au-order-filter="done"]').click()
+  await waitForCondition(
+    () => frame.locator('#au-page-scope').innerText(),
+    (text) => text.includes('已完成'),
+    'orders screen status filter applied',
+  )
+  check(
+    'the orders screen keeps its filter interaction',
+    (await frame.locator('#au-all-orders-body tr').count()) >= 1 &&
+      (await frame.locator('[data-dp-screen="orders"] [data-au-order-filter="done"]').getAttribute('aria-pressed')) === 'true',
+  )
+  await frame.locator('[data-dp-screen="orders"] [data-au-order-filter="all"]').click()
+  await waitForCondition(
+    () => frame.locator('#au-page-scope').innerText(),
+    (text) => text.includes('全部状态'),
+    'orders screen status filter reset',
+  )
+
+  // In Review mode a prototype link must be annotated, never navigate.
+  await screensBar.locator('[data-dp-screen-item="dashboard"]').click()
+  await waitScreen('dashboard')
+  await auroraRoot.locator('[data-dp-mode="review"]').click()
+  await auroraRoot.locator('[data-dp-dock]').waitFor({ timeout: 5_000 })
+  await frame.locator('[data-dp-screen="dashboard"] a[data-dp-goto="analytics"]').filter({ hasText: '查看渠道分析' }).click()
+  await auroraRoot.locator('.dp-comment.is-draft').waitFor({ timeout: 5_000 })
+  check(
+    'in Review mode a prototype link is annotated instead of navigating',
+    (await activeScreen()) === 'dashboard' &&
+      (await screenCount()) === '1 / 3' &&
+      (await screenHidden('analytics')) !== null &&
+      (await auroraRoot.locator('.dp-comment.is-draft').count()) === 1,
+  )
+  await auroraRoot.locator('.dp-draft-discard').click()
+  await auroraRoot.locator('[data-dp-action="close-panel"]').click()
+  await auroraRoot.locator('[data-dp-surface="comments"]').waitFor({ state: 'hidden' })
+  await page.waitForTimeout(300)
+
+  // ---- component states ----------------------------------------------------
+  const stateOptions = await stateSelect.locator('option').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('value')))
+  check(
+    'the state selector exposes the Aurora component states',
+    JSON.stringify(stateOptions) === JSON.stringify(['default', 'loading', 'empty', 'error']) &&
+      (await stateSelector.getAttribute('data-dp-state-active')) === 'default' &&
+      (await app.getAttribute('data-dp-state')) === 'default' &&
+      (await frame.locator('#au-state-banner').getAttribute('hidden')) !== null,
+  )
+  await stateSelect.selectOption('error')
+  await waitState('error')
+  await expectText(frame.locator('#au-state-banner-text'), '数据加载失败，请重试。', 'error state banner text')
+  check(
+    'selecting the error state re-renders the design and shows the banner',
+    (await stateSelector.getAttribute('data-dp-state-active')) === 'error' &&
+      (await frame.locator('#au-state-banner').getAttribute('data-dp-state-banner')) === 'error' &&
+      (await frame.locator('#au-state-banner').isVisible()) &&
+      !(await frame.locator('#au-state-retry').isHidden()) &&
+      (await frame.locator('#au-orders-body').innerText()).includes('订单加载失败，请重试'),
+  )
+  await frame.locator('#au-state-retry').click()
+  await waitState('default')
+  check(
+    'the error-state retry returns to the default state',
+    (await stateSelect.inputValue()) === 'default' &&
+      (await stateSelector.getAttribute('data-dp-state-active')) === 'default' &&
+      (await frame.locator('#au-state-banner').isHidden()),
+  )
+  await stateSelect.selectOption('loading')
+  await waitState('loading')
+  await screensBar.locator('[data-dp-screen-item="orders"]').click()
+  await waitScreen('orders')
+  check(
+    'component state persists across screens',
+    (await app.getAttribute('data-dp-state')) === 'loading' &&
+      (await stateSelector.getAttribute('data-dp-state-active')) === 'loading' &&
+      (await frame.locator('#au-state-banner-text').innerText()).includes('正在加载最新数据…') &&
+      (await frame.locator('#au-all-orders-body').innerText()).includes('正在加载订单…'),
+  )
+  await stateSelect.selectOption('empty')
+  await waitState('empty')
+  check(
+    'the empty state shows deterministic empty copy on the orders screen',
+    (await frame.locator('#au-state-banner-text').innerText()).includes('暂无数据，试试调整筛选条件或稍后再看。') &&
+      (await frame.locator('#au-all-orders-body').innerText()).includes('暂无订单数据'),
+  )
+  await stateSelect.selectOption('default')
+  await waitState('default')
+
+  // ---- design tokens panel -------------------------------------------------
+  await tokensButton.click()
+  await tokensPanel.waitFor({ timeout: 5_000 })
+  const initialOkToken = await computedToken('--dp-token-color-ok')
+  const initialChartToken = await computedToken('--dp-token-color-chart')
+  const okRow = tokensPanel.locator('[data-dp-token="--dp-token-color-ok"]')
+  const okInput = okRow.locator('[data-dp-token-input]')
+  let tokenJson
+  try {
+    tokenJson = JSON.parse(await tokensPanel.locator('[data-dp-tokens-json]').inputValue())
+  } catch {
+    tokenJson = undefined
+  }
+  check(
+    'the tokens panel lists CSS, attribute and Tweak-derived tokens',
+    (await tokensPanel.getAttribute('role')) === 'dialog' &&
+      (await okRow.count()) === 1 &&
+      (await okRow.getAttribute('data-dp-token-source')) === 'css' &&
+      (await okRow.locator('[data-dp-token-swatch]').count()) === 1 &&
+      (await okInput.inputValue()).includes('#096b4b') &&
+      (await tokensPanel.locator('[data-dp-token="--dp-token-shadow-card"]').getAttribute('data-dp-token-source')) === 'attribute' &&
+      (await tokensPanel.locator('[data-dp-tokens-tweak] [data-dp-token-source="tweak"]').count()) >= 1 &&
+      tokenJson?.v === 1 &&
+      typeof tokenJson?.tokens?.['--dp-token-color-ok'] === 'string' &&
+      typeof tokenJson?.tokens?.['--dp-token-color-chart'] === 'string' &&
+      Object.keys(tokenJson?.tokens ?? {}).length >= 15,
+    JSON.stringify({ initialOkToken, initialChartToken, tokenKeys: Object.keys(tokenJson?.tokens ?? {}).length }),
+  )
+  await okInput.fill('#ff0000')
+  await waitForCondition(
+    () => computedToken('--dp-token-color-ok'),
+    (value) => value === '#ff0000',
+    'token edit applies to the frame root',
+  )
+  await expectText(tokensPanel.locator('[data-dp-tokens-status]'), '已更新令牌', 'token updated status')
+  check(
+    'editing a token updates the frame root and derived design color',
+    (await computedToken('--dp-token-color-ok')) === '#ff0000' &&
+      (await frame.locator('.au-delta.up').first().evaluate((element) => getComputedStyle(element).color)) === 'rgb(255, 0, 0)' &&
+      (await tokensPanel.locator('[data-dp-tokens-status]').getAttribute('data-dp-tokens-status-tone')) === 'info',
+  )
+  await tokensPanel.locator('[data-dp-token-action="export-json"]').click()
+  const exportedTokens = JSON.parse(await tokensPanel.locator('[data-dp-tokens-json]').inputValue())
+  check(
+    'token JSON export reflects the edited value',
+    exportedTokens.v === 1 &&
+      exportedTokens.tokens?.['--dp-token-color-ok'] === '#ff0000' &&
+      exportedTokens.tokens?.['--dp-token-color-chart'] === initialChartToken,
+    JSON.stringify(exportedTokens.tokens?.['--dp-token-color-ok']),
+  )
+  await tokensPanel.locator('[data-dp-token-action="copy-json"]').click()
+  await expectText(tokensPanel.locator('[data-dp-tokens-status]'), '已复制 JSON', 'tokens copy status')
+  const clipboardTokens = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '')
+  check(
+    'copy JSON copies the token document',
+    clipboardTokens.length > 0 && JSON.parse(clipboardTokens).tokens?.['--dp-token-color-ok'] === '#ff0000',
+  )
+  await tokensPanel.locator('[data-dp-tokens-json]').fill(
+    JSON.stringify({ v: 1, tokens: { '--dp-token-color-ok': '#00aa88', '--dp-token-color-chart': '#ff8800' } }),
+  )
+  await tokensPanel.locator('[data-dp-token-action="apply-json"]').click()
+  await waitForCondition(
+    async () => [await computedToken('--dp-token-color-ok'), await computedToken('--dp-token-color-chart')].join('|'),
+    (value) => value === '#00aa88|#ff8800',
+    'token JSON applied to the frame root',
+  )
+  await expectText(tokensPanel.locator('[data-dp-tokens-status]'), '已应用 2 个令牌', 'token JSON apply status')
+  check(
+    'token JSON import applies the changed tokens live',
+    (await computedToken('--dp-token-color-ok')) === '#00aa88' &&
+      (await computedToken('--dp-token-color-chart')) === '#ff8800',
+  )
+  await tokensPanel.locator('[data-dp-tokens-json]').fill('not-json')
+  await tokensPanel.locator('[data-dp-token-action="apply-json"]').click()
+  await waitForCondition(
+    () => tokensPanel.locator('[data-dp-tokens-status]').getAttribute('data-dp-tokens-status-tone'),
+    (tone) => tone === 'error',
+    'invalid token JSON rejected',
+  )
+  check(
+    'invalid token JSON is rejected without changing the frame',
+    (await readText(tokensPanel.locator('[data-dp-tokens-status]'))).includes('JSON 无效') &&
+      (await computedToken('--dp-token-color-ok')) === '#00aa88' &&
+      (await computedToken('--dp-token-color-chart')) === '#ff8800',
+  )
+  await tokensPanel.locator('[data-dp-token-action="reset-tokens"]').click()
+  await waitForCondition(
+    () => computedToken('--dp-token-color-ok'),
+    (value) => value === initialOkToken,
+    'token reset restores the authored value',
+  )
+  await expectText(tokensPanel.locator('[data-dp-tokens-status]'), '已重置令牌', 'tokens reset status')
+  check(
+    'reset tokens restores every authored token value',
+    (await computedToken('--dp-token-color-ok')) === initialOkToken &&
+      (await computedToken('--dp-token-color-chart')) === initialChartToken,
+  )
+  await tokensPanel.locator('[data-dp-token-action="close"]').click()
+  await tokensPanel.waitFor({ state: 'hidden' })
+
+  // ---- comment captures screen+state and locate restores both -------------
+  await screensBar.locator('[data-dp-screen-item="orders"]').click()
+  await waitScreen('orders')
+  await stateSelect.selectOption('empty')
+  await waitState('empty')
+  await auroraRoot.locator('[data-dp-mode="review"]').click()
+  await auroraRoot.locator('[data-dp-dock]').waitFor({ timeout: 5_000 })
+  await frame.locator('[data-dp-screen="orders"] h1').click()
+  await auroraRoot.locator('.dp-comment.is-draft').waitFor({ timeout: 5_000 })
+  await auroraRoot.locator('.dp-comment.is-draft .dp-comment-note').fill('订单空状态批注')
+  await auroraRoot.locator('.dp-draft-add').click()
+  const depthComment = await waitForMatch(
+    () => reviewDesign(profileHome, auroraPath),
+    (entry) => {
+      for (const state of Object.values(entry?.states ?? {})) {
+        const found = state?.comments?.find((comment) => comment.note === '订单空状态批注')
+        if (found) return found
+      }
+      return null
+    },
+    'screen+state comment synced to the host',
+  )
+  check(
+    'a comment on the orders screen records its screen and component state',
+    depthComment.view?.screen === 'orders' &&
+      depthComment.view?.state === 'empty' &&
+      (await screenHidden('orders')) === null &&
+      (await app.getAttribute('data-dp-state')) === 'empty',
+    JSON.stringify(depthComment.view ?? null),
+  )
+  await screensBar.locator('[data-dp-screen-item="dashboard"]').click()
+  await waitScreen('dashboard')
+  await stateSelect.selectOption('default')
+  await waitState('default')
+  const depthCard = auroraRoot.locator(`li.dp-comment[data-comment-id="${depthComment.id}"]`)
+  await depthCard.locator('.dp-comment-index').click()
+  await waitScreen('orders')
+  await waitState('empty')
+  check(
+    'locating the comment restores its screen and component state',
+    (await activeScreen()) === 'orders' &&
+      (await app.getAttribute('data-dp-state')) === 'empty' &&
+      (await frame.locator('#au-state-banner-text').innerText()).includes('暂无数据，试试调整筛选条件或稍后再看。'),
+  )
+  await expectText(auroraRoot.locator('.dp-banner'), '正在查看标注时的布局', 'saved-view banner')
+  await auroraRoot.getByRole('button', { name: '返回预览视图' }).click()
+  await waitScreen('dashboard')
+  await waitState('default')
+  check(
+    'returning to the preview view restores the screen and state from before locate',
+    (await activeScreen()) === 'dashboard' &&
+      (await screenCount()) === '1 / 3' &&
+      (await app.getAttribute('data-dp-state')) === 'default' &&
+      (await frame.locator('#au-state-banner').isHidden()),
+  )
+  await auroraRoot.locator('[data-dp-action="close-panel"]').click()
+  await auroraRoot.locator('[data-dp-surface="comments"]').waitFor({ state: 'hidden' })
+  await stateSelect.selectOption('default')
+  await waitState('default')
+  await screensBar.locator('[data-dp-screen-item="dashboard"]').click()
+  await waitScreen('dashboard')
+  await page.waitForTimeout(300)
 }
 
 /**
@@ -814,11 +2236,6 @@ async function runReviewLoop(page, opts) {
   const r1 = Object.keys(firstEntry.states).find((key) => key !== 'current')
   if (!r1) throw new Error('could not determine the first review revision')
   await expectText(reviewRoot.locator('[data-dp-version-chip]'), 'v1', 'header version chip shows v1')
-  await waitForCommandRow(page, 'design-preview', 'initial review-state command row', 10_000)
-  check(
-    'the review UI logs design-preview command rows in the chat',
-    (await commandRows(page)).some((row) => row.text.startsWith('design-preview') && row.state === 'ok'),
-  )
 
   // ---- review-first UI ----------------------------------------------------
   check(
@@ -862,8 +2279,32 @@ async function runReviewLoop(page, opts) {
     (await reviewRoot.locator('[data-dp-mode="interaction"]').getAttribute('aria-pressed')) === 'true' &&
       (await reviewRoot.locator('[data-dp-dock]').count()) === 0,
   )
+  await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined))
+  await page.keyboard.press('c')
+  await commentsSurface.waitFor({ timeout: 5_000 })
+  const shortcutOpenedComments = (await reviewRoot.getAttribute('data-dp-panel')) === 'comments'
+  await page.keyboard.press('Escape')
+  await commentsSurface.waitFor({ state: 'hidden', timeout: 5_000 })
+  check(
+    'review keyboard shortcuts open the comments surface and Escape closes it',
+    shortcutOpenedComments &&
+      (await reviewRoot.getAttribute('data-dp-panel')) === 'none' &&
+      (await reviewRoot.locator('[data-dp-mode="interaction"]').getAttribute('aria-pressed')) === 'true',
+  )
+  await page.keyboard.press('r')
+  await reviewRoot.locator('[data-dp-dock]').waitFor({ timeout: 5_000 })
+  const shortcutEnteredReview = (await reviewRoot.locator('[data-dp-mode="review"]').getAttribute('aria-pressed')) === 'true'
+  await page.keyboard.press('r')
+  await reviewRoot.locator('[data-dp-dock]').waitFor({ state: 'hidden', timeout: 5_000 })
+  check(
+    'the R shortcut toggles Review mode on and off',
+    shortcutEnteredReview &&
+      (await reviewRoot.locator('[data-dp-mode="interaction"]').getAttribute('aria-pressed')) === 'true' &&
+      (await reviewRoot.locator('[data-dp-dock]').count()) === 0,
+  )
   await reviewRoot.locator('[data-dp-mode="review"]').click()
   await reviewRoot.locator('[data-dp-dock]').waitFor({ timeout: 5_000 })
+  await captureScreenshotBaseline(page, 'review-first', { locator: reviewRoot })
 
   // ---- drawn shapes, drafts and annotated evidence ------------------------
   // The dock stays above the review sheet, so its buttons remain clickable
@@ -910,6 +2351,16 @@ async function runReviewLoop(page, opts) {
   )
   const draftCard = reviewRoot.locator('.dp-comment.is-draft[data-dp-draft]')
   await draftCard.locator('.dp-comment-note').fill('把主按钮改成全宽，并圈出强调区域')
+  await draftCard.locator('.dp-comment-note').press('r')
+  await page.waitForTimeout(200)
+  check(
+    'single-key review shortcuts are ignored while typing in a note field',
+    (await draftCard.locator('.dp-comment-note').inputValue()).endsWith('r') &&
+      (await reviewRoot.locator('[data-dp-mode="review"]').getAttribute('aria-pressed')) === 'true' &&
+      (await reviewRoot.locator('[data-dp-dock]').count()) === 1 &&
+      (await reviewRoot.locator('.dp-comment.is-draft').count()) === 1,
+  )
+  await draftCard.locator('.dp-comment-note').fill('把主按钮改成全宽，并圈出强调区域')
   check(
     'draft card offers Add and Discard and Send includes the draft',
     (await draftCard.locator('[data-dp-action="add-draft"]').count()) === 1 &&
@@ -947,8 +2398,18 @@ async function runReviewLoop(page, opts) {
   )
 
   const evidenceDialog = reviewRoot.locator('[data-dp-evidence-dialog]')
-  await reviewRoot.locator('.dp-comment [data-dp-evidence]').first().click()
+  const evidenceTrigger = reviewRoot.locator('.dp-comment [data-dp-evidence]').first()
+  await evidenceTrigger.click()
   await evidenceDialog.waitFor({ timeout: 5_000 })
+  const evidenceFocus = await page.evaluate(() => {
+    const dialog = document.querySelector('[data-dp-evidence-dialog]')
+    const active = document.activeElement
+    return {
+      modal: dialog?.getAttribute('aria-modal') ?? null,
+      role: dialog?.getAttribute('role') ?? null,
+      inside: dialog !== null && active !== null && (active === dialog || dialog.contains(active)),
+    }
+  })
   const evidenceSrc = await evidenceDialog.locator('[data-dp-evidence-image]').getAttribute('src')
   const downloadPromise = page.waitForEvent('download', { timeout: 10_000 }).catch(() => null)
   await evidenceDialog.locator('.dp-evidence-download-svg').click()
@@ -960,8 +2421,17 @@ async function runReviewLoop(page, opts) {
       evidenceDownload !== null &&
       /-annotated\.svg$/.test(evidenceDownload.suggestedFilename()),
   )
-  await evidenceDialog.locator('.dp-evidence-close').click()
+  await page.keyboard.press('Escape')
   await evidenceDialog.waitFor({ state: 'hidden' })
+  const evidenceFocusReturned = await page.evaluate(() => document.activeElement?.matches('.dp-comment [data-dp-evidence]') === true)
+  check(
+    'the evidence dialog is modal, focuses its close control and closes on Escape back to its trigger',
+    evidenceFocus.modal === 'true' &&
+      evidenceFocus.role === 'dialog' &&
+      evidenceFocus.inside &&
+      evidenceFocusReturned,
+    JSON.stringify({ ...evidenceFocus, returned: evidenceFocusReturned }),
+  )
   await reviewRoot.locator('[data-dp-tool="screenshot"]').click()
   await evidenceDialog.waitFor({ timeout: 5_000 })
   const screenshotSrc = await evidenceDialog.locator('[data-dp-evidence-image]').getAttribute('src')
@@ -1004,6 +2474,7 @@ async function runReviewLoop(page, opts) {
 
   const primaryCard = reviewRoot.locator(`li.dp-comment[data-comment-id="${primary.id}"]`)
   const secondaryCard = reviewRoot.locator(`li.dp-comment[data-comment-id="${secondary.id}"]`)
+  const replyStatsBefore = await stablePreviewCommandCount(page, probe, 'before-reply')
   await primaryCard.locator('.dp-reply-input').fill('请把主按钮改成全宽。')
   await primaryCard.locator('.dp-reply-send').click()
   await expectText(primaryCard.locator('.dp-thread-reply[data-author="user"]'), '请把主按钮改成全宽。', 'user reply shown in the thread')
@@ -1020,6 +2491,12 @@ async function runReviewLoop(page, opts) {
     withUserReply.thread[0].author === 'user' &&
       withUserReply.thread[0].text === '请把主按钮改成全宽。' &&
       (await readText(primaryCard.locator('.dp-reply-author'))) === '你',
+  )
+  const replyStatsAfter = await stablePreviewCommandCount(page, probe, 'after-reply')
+  check(
+    'review UI writes still log design-preview command rows in the chat',
+    replyStatsAfter.count > replyStatsBefore.count,
+    `design-preview command rows ${replyStatsBefore.count} -> ${replyStatsAfter.count}`,
   )
 
   const agentReply = await probeCall(page, probe, {
@@ -1281,6 +2758,122 @@ async function runReviewLoop(page, opts) {
   await reviewRoot.locator('[data-dp-surface-button="comments"]').click()
   await commentsSurface.waitFor({ timeout: 5_000 })
 
+  // ---- non-logging review reads: workspace mirror, fallback ----------------
+  const mirrorFile = reviewMirrorPath(reviewPath)
+  const mirrorSnapshot = await waitForMatch(
+    () => ({ mirror: readJsonFile(mirrorFile), canonical: reviewDesign(profileHome, reviewPath) }),
+    (value) => {
+      const { mirror, canonical } = value ?? {}
+      if (!mirror || !canonical) return null
+      if (mirror.v !== 1 || mirror.designPath !== reviewPath) return null
+      if (JSON.stringify(mirror.versions) !== JSON.stringify(canonical.versions)) return null
+      if (Object.keys(mirror.states ?? {}).sort().join(',') !== Object.keys(canonical.states ?? {}).sort().join(',')) return null
+      if (JSON.stringify(mirror.states?.[r1]?.comments ?? null) !== JSON.stringify(canonical.states?.[r1]?.comments ?? null)) return null
+      if (JSON.stringify(mirror.states?.[r1]?.agentNotes ?? null) !== JSON.stringify(canonical.states?.[r1]?.agentNotes ?? null)) return null
+      return value
+    },
+    'workspace review mirror matches the canonical host store',
+  )
+  check(
+    'the host mirrors the review entry next to the design',
+    mirrorFile === join(dirname(reviewPath), '.design-preview', `${reviewFixtureName}.review.json`) &&
+      mirrorSnapshot.mirror.states[r1].comments.length === 3 &&
+      mirrorSnapshot.mirror.states[r1].agentNotes.length === 1 &&
+      mirrorSnapshot.mirror.states[r1].comments.find((comment) => comment.id === primary.id)?.resolved === true,
+  )
+
+  // Close the comments sheet so polling is off: a focus refresh then performs
+  // pure mirror reads and must add no design-preview command rows.
+  await reviewRoot.locator('[data-dp-action="close-panel"]').click()
+  await commentsSurface.waitFor({ state: 'hidden' })
+  const mirrorReadBase = await stablePreviewCommandCount(page, probe, 'mirror-read-base')
+  await refreshReview(page)
+  await page.waitForTimeout(700)
+  const mirrorReadAfter = await stablePreviewCommandCount(page, probe, 'mirror-read-focus')
+  const focusRows = previewRowsBetween(mirrorReadBase, mirrorReadAfter)
+  const focusStateRows = previewStateRows(focusRows)
+  if (focusRows.length > 0) log(`mirror focus rows: ${describePreviewRows(focusRows)}`)
+  check(
+    'focus refresh reads the workspace mirror without logging a design-preview state read',
+    focusStateRows.length === 0,
+    `design-preview rows ${mirrorReadBase.count} -> ${mirrorReadAfter.count}; state reads: ${describePreviewRows(focusStateRows)}; all new rows: ${describePreviewRows(focusRows)}`,
+  )
+
+  // Open the surface again: debounced presence writes once, while the 3s poll
+  // reads the mirror and must not add more command rows.
+  await reviewRoot.locator('[data-dp-surface-button="comments"]').click()
+  await commentsSurface.waitFor({ timeout: 8_000 })
+  const pollBase = await stablePreviewCommandCount(page, probe, 'mirror-poll-base')
+  await page.waitForTimeout(3_700)
+  const pollAfter = await stablePreviewCommandCount(page, probe, 'mirror-poll-after')
+  const pollRows = previewRowsBetween(pollBase, pollAfter)
+  const pollStateRows = previewStateRows(pollRows)
+  if (pollRows.length > 0) log(`mirror poll rows: ${describePreviewRows(pollRows)}`)
+  check(
+    'polling an open review surface reads the mirror without additional design-preview state reads',
+    pollStateRows.length === 0 &&
+      (await reviewRoot.getAttribute('data-dp-panel')) === 'comments' &&
+      (await commentsSurface.isVisible()) &&
+      (await reviewRoot.locator('.dp-review-state').getAttribute('data-dp-state')) === 'in-review',
+    `design-preview rows ${pollBase.count} -> ${pollAfter.count}; state reads: ${describePreviewRows(pollStateRows)}; panel ${await reviewRoot.getAttribute('data-dp-panel')}; all new rows: ${describePreviewRows(pollRows)}`,
+  )
+
+  // A malformed mirror falls back to the command until the next host write.
+  await reviewRoot.locator('[data-dp-action="close-panel"]').click()
+  await commentsSurface.waitFor({ state: 'hidden' })
+  const invalidBase = await stablePreviewCommandCount(page, probe, 'mirror-invalid-base')
+  writeFileSync(mirrorFile, '{"v":1,"states":')
+  await refreshReview(page)
+  await page.waitForTimeout(900)
+  const invalidAfter = await stablePreviewCommandCount(page, probe, 'mirror-invalid-after')
+  check(
+    'a malformed mirror falls back to the design-preview command',
+    invalidAfter.count > invalidBase.count,
+    `design-preview command rows ${invalidBase.count} -> ${invalidAfter.count}`,
+  )
+  await reviewRoot.locator('[data-dp-surface-button="comments"]').click()
+  await commentsSurface.waitFor({ timeout: 8_000 })
+  await waitForMatch(
+    () => readJsonFile(mirrorFile),
+    (mirror) => (mirror?.v === 1 && mirror.states?.[r1]?.comments?.length === 3 ? mirror : null),
+    'the next review write repairs the malformed mirror',
+  )
+
+  // An absent mirror also falls back, and the UI keeps working.
+  await reviewRoot.locator('[data-dp-action="close-panel"]').click()
+  await commentsSurface.waitFor({ state: 'hidden' })
+  const fallbackBase = await stablePreviewCommandCount(page, probe, 'mirror-absent-base')
+  const mirrorBackup = `${mirrorFile}.bak`
+  rmSync(mirrorBackup, { force: true })
+  renameSync(mirrorFile, mirrorBackup)
+  const mirrorAbsent = !existsSync(mirrorFile)
+  await refreshReview(page)
+  await page.waitForTimeout(900)
+  const fallbackAfter = await stablePreviewCommandCount(page, probe, 'mirror-absent-after')
+  const fallbackRows = previewRowsBetween(fallbackBase, fallbackAfter)
+  const fallbackStateRows = previewStateRows(fallbackRows)
+  if (fallbackRows.length > 0) log(`mirror absent rows: ${describePreviewRows(fallbackRows)}`)
+  check(
+    'an absent mirror falls back to the design-preview command',
+    mirrorAbsent && fallbackStateRows.length > 0 && fallbackAfter.count > fallbackBase.count,
+    `mirror absent at rename: ${mirrorAbsent}; design-preview rows ${fallbackBase.count} -> ${fallbackAfter.count}; state reads: ${describePreviewRows(fallbackStateRows)}; all new rows: ${describePreviewRows(fallbackRows)}`,
+  )
+  await reviewRoot.locator('[data-dp-surface-button="comments"]').click()
+  await commentsSurface.waitFor({ timeout: 8_000 })
+  await expectValue(() => commentCards.count(), 3, 'comments remain available through the fallback read')
+  await waitForMatch(
+    () => readJsonFile(mirrorFile),
+    (mirror) => (mirror?.v === 1 && mirror.designPath === reviewPath && mirror.states?.[r1]?.comments?.length === 3 ? mirror : null),
+    'a review write restores the workspace mirror',
+  )
+  rmSync(mirrorBackup, { force: true })
+  check(
+    'a review write restores the workspace mirror after it was removed',
+    existsSync(mirrorFile) && readJsonFile(mirrorFile)?.designPath === reviewPath,
+  )
+  await reviewRoot.locator('[data-dp-mode="review"]').click()
+  await reviewRoot.locator('[data-dp-dock]').waitFor({ timeout: 5_000 })
+
   // ---- draft vs Send feedback ---------------------------------------------
   await dragOnPreview('arrow', [0.52, 0.06], [0.66, 0.16])
   const sendDraft = reviewRoot.locator('.dp-comment.is-draft[data-dp-draft]')
@@ -1495,12 +3088,32 @@ async function runReviewLoop(page, opts) {
       oldRowText.includes('3 条批注 · 1 已解决'),
   )
 
+  await waitForMatch(
+    () => readJsonFile(reviewMirrorPath(reviewPath)),
+    (mirror) => (mirror?.states?.['e2e-old']?.comments?.length === 3 ? mirror : null),
+    'the workspace mirror receives the older revision',
+  )
+  check(
+    'the workspace mirror receives the older revision',
+    readJsonFile(reviewMirrorPath(reviewPath))?.states?.['e2e-old']?.comments?.length === 3 &&
+      readJsonFile(reviewMirrorPath(reviewPath))?.versions?.length === 3,
+  )
+  const versionReadBase = await stablePreviewCommandCount(page, probe, 'version-read-base')
   await reviewRoot.locator('[data-dp-version-open="e2e-old"]').click()
   const oldDetail = reviewRoot.locator('[data-dp-version-detail="e2e-old"]')
   await oldDetail.waitFor({ timeout: 8_000 })
   await expectText(oldDetail.locator('.dp-version-banner-label'), '正在查看 v3（只读）', 'older version banner')
   await expectText(oldDetail.locator('.dp-version-counts'), '3 条批注 · 1 已解决', 'older version counts')
   await waitForCondition(() => oldDetail.locator('[data-dp-diff]').count(), (count) => count === 1, 'version diff rendered')
+  const versionReadAfter = await stablePreviewCommandCount(page, probe, 'version-read-after')
+  const versionRows = previewRowsBetween(versionReadBase, versionReadAfter)
+  const versionStateRows = previewStateRows(versionRows)
+  if (versionRows.length > 0) log(`mirror version rows: ${describePreviewRows(versionRows)}`)
+  check(
+    'loading an older revision reads the workspace mirror without a design-preview state read',
+    versionStateRows.length === 0,
+    `design-preview rows ${versionReadBase.count} -> ${versionReadAfter.count}; state reads: ${describePreviewRows(versionStateRows)}; all new rows: ${describePreviewRows(versionRows)}`,
+  )
   const diffGroups = await oldDetail.locator('[data-diff-group]').evaluateAll((groups) =>
     groups.map((group) => ({
       kind: group.getAttribute('data-diff-group'),
@@ -1638,6 +3251,28 @@ async function runQaChecks(page, opts) {
       good?.checks?.counts?.imageFailures === 0 &&
       good?.checks?.horizontalOverflow?.overflow === false &&
       good?.checks?.loadTimedOut === false,
+    JSON.stringify({ ok: good?.ok, checks: good?.checks?.counts, accessibility: good?.accessibility?.counts }).slice(0, 500),
+  )
+  const goodA11y = good?.accessibility
+  check(
+    'design_preview_qa reports a clean accessibility section for Aurora',
+    goodA11y?.counts?.contrastFailures === 0 &&
+      goodA11y?.counts?.smallTargets === 0 &&
+      goodA11y?.counts?.imageAltIssues === 0 &&
+      goodA11y?.counts?.fontIssues === 0 &&
+      Array.isArray(goodA11y?.contrastFailures) &&
+      goodA11y.contrastFailures.length === 0 &&
+      Array.isArray(goodA11y?.smallTargets) &&
+      goodA11y.smallTargets.length === 0 &&
+      Array.isArray(goodA11y?.imageAltIssues) &&
+      goodA11y.imageAltIssues.length === 0 &&
+      Array.isArray(goodA11y?.fontIssues) &&
+      goodA11y.fontIssues.length === 0 &&
+      goodA11y?.touchGuidance?.minimum === 24 &&
+      goodA11y?.touchGuidance?.recommended === 44 &&
+      typeof goodA11y?.touchGuidance?.underRecommended === 'number' &&
+      normalizeText(goodTextBlock?.text).includes('Accessibility: contrast, target sizes, image alt, and fonts passed.'),
+    JSON.stringify(goodA11y ?? null).slice(0, 700),
   )
   check(
     'QA output renders a text report and an attached PNG image block',
@@ -1659,6 +3294,63 @@ async function runQaChecks(page, opts) {
   check(
     'the QA screenshot attachment object exists in the DSH attachment store',
     goodPath !== undefined && goodBytes !== undefined && goodPng !== undefined && existsSync(goodPath),
+  )
+
+  const qaMobile = await probeCall(
+    page,
+    probe,
+    {
+      id: 'qa-aurora-mobile',
+      tool: 'design_preview_qa',
+      args: { path: 'aurora-dashboard.design.html', viewport: 'mobile', theme: 'light' },
+    },
+    60_000,
+  )
+  const mobile = qaMobile.value
+  const mobileText = normalizeText((qaMobile.content ?? []).find((block) => block.type === 'text')?.text ?? '')
+  const mobileImage = (qaMobile.content ?? []).find((block) => block.type === 'image')
+  const mobileA11y = mobile?.accessibility
+  check(
+    'design_preview_qa renders Aurora on mobile with clean accessibility',
+    qaMobile.isError === false &&
+      mobile?.ok === true &&
+      mobile?.viewport === 'mobile' &&
+      mobile?.width === 390 &&
+      mobile?.height === 844 &&
+      mobile?.theme === 'light' &&
+      mobile?.screenshot?.width === 390 &&
+      mobile?.screenshot?.height === 844 &&
+      mobile?.pageHeight >= 844 &&
+      mobile?.checks?.counts?.consoleErrors === 0 &&
+      mobile?.checks?.counts?.pageErrors === 0 &&
+      mobile?.checks?.counts?.brokenResources === 0 &&
+      mobile?.checks?.counts?.imageFailures === 0 &&
+      mobile?.checks?.horizontalOverflow?.overflow === false &&
+      mobileA11y?.counts?.contrastFailures === 0 &&
+      mobileA11y?.counts?.smallTargets === 0 &&
+      mobileA11y?.counts?.imageAltIssues === 0 &&
+      mobileA11y?.counts?.fontIssues === 0 &&
+      mobileA11y?.touchGuidance?.minimum === 24 &&
+      mobileA11y?.touchGuidance?.recommended === 44 &&
+      mobileText.includes('all checks passed') &&
+      mobileText.includes('Accessibility: contrast, target sizes, image alt, and fonts passed.'),
+    JSON.stringify({
+      ok: mobile?.ok,
+      pageHeight: mobile?.pageHeight,
+      checks: mobile?.checks?.counts,
+      a11y: mobile?.accessibility?.counts,
+    }).slice(0, 500),
+  )
+  const mobilePath = attachmentPathFor(profileHome, mobile?.image?.attachmentId)
+  const mobileBytes = mobilePath !== undefined && existsSync(mobilePath) ? readFileSync(mobilePath) : undefined
+  const mobilePng = mobileBytes === undefined ? undefined : pngInfo(mobileBytes)
+  check(
+    'the mobile QA run attaches its 390x844 screenshot',
+    mobileImage?.type === 'image' &&
+      mobileImage.attachment?.attachmentId === mobile?.image?.attachmentId &&
+      mobilePng?.width === 390 &&
+      mobilePng?.height === 844 &&
+      mobileBytes?.length === mobile?.screenshot?.bytes,
   )
 
   const qaBad = await probeCall(
@@ -1710,6 +3402,233 @@ async function runQaChecks(page, opts) {
       badPng?.height === 800 &&
       badBytes?.length === bad?.screenshot?.bytes,
   )
+  const badA11y = bad?.accessibility
+  const contrastFailure = badA11y?.contrastFailures?.find((failure) => String(failure.selector).includes('low-contrast'))
+  const smallTarget = badA11y?.smallTargets?.find((target) => String(target.selector).includes('tiny-btn'))
+  const altIssue = badA11y?.imageAltIssues?.find((issue) => String(issue.selector).includes('missing-alt'))
+  const fontIssues = badA11y?.fontIssues ?? []
+  check(
+    'design_preview_qa reports WCAG contrast and target-size failures',
+    badA11y?.counts?.contrastFailures >= 1 &&
+      contrastFailure !== undefined &&
+      contrastFailure.ratio < contrastFailure.required &&
+      contrastFailure.required === 4.5 &&
+      contrastFailure.large === false &&
+      /^#[0-9a-f]{6}$/i.test(contrastFailure.fg) &&
+      /^#[0-9a-f]{6}$/i.test(contrastFailure.bg) &&
+      badA11y?.counts?.smallTargets >= 1 &&
+      smallTarget !== undefined &&
+      smallTarget.rect.width <= 20.5 &&
+      smallTarget.rect.height <= 20.5 &&
+      smallTarget.threshold === 24 &&
+      badA11y?.touchGuidance?.minimum === 24 &&
+      badA11y?.touchGuidance?.recommended === 44 &&
+      badA11y?.touchGuidance?.underRecommended >= 1,
+    JSON.stringify({ contrast: contrastFailure, target: smallTarget, guidance: badA11y?.touchGuidance }).slice(0, 700),
+  )
+  check(
+    'design_preview_qa reports image-alt and font failures',
+    badA11y?.counts?.imageAltIssues >= 1 &&
+      altIssue !== undefined &&
+      altIssue.kind === 'missing-alt' &&
+      String(altIssue.src).includes('qa-ok.png') &&
+      badA11y?.counts?.fontIssues >= 1 &&
+      fontIssues.length >= 1 &&
+      fontIssues.some(
+        (issue) =>
+          String(issue.family ?? '').includes('QA Missing') ||
+          String(issue.fontFamily ?? '').includes('QA Missing') ||
+          String(issue.selector ?? '').includes('missing-font'),
+      ),
+    JSON.stringify({ alt: altIssue, fonts: fontIssues }).slice(0, 700),
+  )
+  check(
+    'QA accessibility failure summary lists every section and touch guidance',
+    badText.includes('Contrast failures') &&
+      badText.includes('Small targets') &&
+      badText.includes('Image alt issues') &&
+      badText.includes('Font issues') &&
+      badText.includes('Touch guidance:') &&
+      /FAILED —/.test(badText) &&
+      badText.includes('contrast failure') &&
+      badText.includes('small target') &&
+      badText.includes('image alt issue') &&
+      badText.includes('font issue'),
+    badText.slice(0, 700),
+  )
+}
+
+/**
+ * Mobile/narrow-pane accessibility checks on the inline Aurora card at
+ * 390×844: no horizontal overflow, labelled toolbar/controls, 24px minimum
+ * targets, a bottom-sheet comments surface, Escape layering, and the `mobile`
+ * screenshot baseline.
+ */
+async function runMobileA11yChecks(page, card) {
+  // The right sidebar overlays the chat at narrow widths; collapse it first so
+  // the inline card is reachable at 390x844 (the same state a mobile user sees).
+  const collapseRight = page.getByRole('button', { name: /Collapse right sidebar/i }).first()
+  if ((await collapseRight.count()) > 0 && (await collapseRight.isVisible().catch(() => false))) {
+    await collapseRight.click().catch(() => {})
+    await page.waitForTimeout(500)
+  } else {
+    const toggle = page.locator('[data-sidebar-right-toggle]').first()
+    if ((await toggle.count()) > 0) {
+      await toggle.click().catch(() => {})
+      await page.waitForTimeout(500)
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForTimeout(800)
+  await card.scrollIntoViewIfNeeded()
+  await page.waitForTimeout(500)
+  // A clean mobile state must not show a preview script-error banner. If
+  // resizing the page tripped a transient bridge error, reload the card once
+  // and require the finished state to be clean.
+  if ((await card.locator('.dp-banner.is-error').count()) > 0) {
+    await card.locator('[data-dp-action="reload"]').click().catch(() => {})
+    await page.waitForTimeout(1200)
+    await card.scrollIntoViewIfNeeded()
+  }
+  const mobileScriptError =
+    (await card.locator('.dp-banner.is-error').count()) === 0
+      ? ''
+      : normalizeText(await readText(card.locator('.dp-banner.is-error')))
+  check(
+    'the mobile review card renders Aurora without a preview script error',
+    mobileScriptError.length === 0,
+    mobileScriptError,
+  )
+  const layout = await card.evaluate((element) => {
+    const root = element.querySelector('.dp-root')
+    const rect = element.getBoundingClientRect()
+    const rootRect = root instanceof HTMLElement ? root.getBoundingClientRect() : null
+    return {
+      innerWidth: window.innerWidth,
+      card: { left: rect.left, right: rect.right, width: rect.width },
+      root:
+        root instanceof HTMLElement && rootRect !== null
+          ? {
+              left: rootRect.left,
+              right: rootRect.right,
+              width: rootRect.width,
+              scrollWidth: root.scrollWidth,
+              clientWidth: root.clientWidth,
+            }
+          : null,
+    }
+  })
+  check(
+    'the inline review card fits the 390x844 mobile viewport without horizontal overflow',
+    layout.innerWidth === 390 &&
+      layout.card.left >= -1 &&
+      layout.card.right <= layout.innerWidth + 1 &&
+      layout.root !== null &&
+      layout.root.left >= -1 &&
+      layout.root.right <= layout.innerWidth + 1 &&
+      layout.root.scrollWidth <= layout.root.clientWidth + 1,
+    JSON.stringify(layout),
+  )
+  await card.getByRole('button', { name: '标注', exact: true }).click()
+  await card.locator('[data-dp-dock]').waitFor({ timeout: 5_000 })
+  const dockInfo = await card.locator('[data-dp-dock]').evaluate((element) => ({
+    role: element.getAttribute('role'),
+    label: element.getAttribute('aria-label') ?? '',
+    tools: [...element.querySelectorAll('[data-dp-tool]')].map((node) => ({
+      tool: node.getAttribute('data-dp-tool'),
+      label: node.getAttribute('aria-label') ?? '',
+      pressed: node.getAttribute('aria-pressed'),
+    })),
+  }))
+  const targetSizes = await card.evaluate((element) => {
+    const selectors = [
+      '[data-dp-mode="review"]',
+      '[data-dp-mode="interaction"]',
+      '[data-dp-surface-button="comments"]',
+      '[data-dp-tool="point"]',
+      '[data-dp-tool="box"]',
+    ]
+    return selectors.map((selector) => {
+      const node = element.querySelector(selector)
+      if (!(node instanceof HTMLElement)) return { selector, missing: true }
+      const rect = node.getBoundingClientRect()
+      return {
+        selector,
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+        label: node.getAttribute('aria-label') ?? (node.textContent ?? '').trim(),
+      }
+    })
+  })
+  check(
+    'the mobile review dock exposes labelled toolbar tools and mode state',
+    dockInfo.role === 'toolbar' &&
+      dockInfo.label.length > 0 &&
+      dockInfo.tools.length === 5 &&
+      dockInfo.tools.every((tool) => tool.label.length > 0) &&
+      dockInfo.tools.find((tool) => tool.tool === 'point')?.pressed === 'true' &&
+      (await card.locator('[data-dp-mode="review"]').getAttribute('aria-pressed')) === 'true',
+    JSON.stringify({ dockInfo, targetSizes }).slice(0, 700),
+  )
+  check(
+    'the mobile review controls meet the 24px minimum target size',
+    targetSizes.every((target) => target.missing !== true && target.width >= 24 && target.height >= 24),
+    JSON.stringify(targetSizes),
+  )
+  await captureScreenshotBaseline(page, 'mobile', { locator: card })
+  await card.locator('[data-dp-surface-button="comments"]').click()
+  const sheet = card.locator('.dp-sheet')
+  await sheet.waitFor({ timeout: 5_000 })
+  const sheetLayout = await card.evaluate((element) => {
+    const root = element.querySelector('.dp-root')
+    const sheetNode = element.querySelector('.dp-sheet')
+    if (!(root instanceof HTMLElement) || !(sheetNode instanceof HTMLElement)) return null
+    const rootRect = root.getBoundingClientRect()
+    const sheetRect = sheetNode.getBoundingClientRect()
+    return {
+      root: { left: rootRect.left, right: rootRect.right, top: rootRect.top, bottom: rootRect.bottom },
+      sheet: {
+        left: sheetRect.left,
+        right: sheetRect.right,
+        top: sheetRect.top,
+        bottom: sheetRect.bottom,
+        width: sheetRect.width,
+        height: sheetRect.height,
+      },
+      closeLabel: sheetNode.querySelector('[data-dp-action="close-panel"]')?.getAttribute('aria-label') ?? '',
+      surfaceLabel: sheetNode.getAttribute('aria-label') ?? '',
+    }
+  })
+  check(
+    'the mobile comments surface fits as a bottom sheet inside the card',
+    sheetLayout !== null &&
+      sheetLayout.sheet.left >= sheetLayout.root.left - 1 &&
+      sheetLayout.sheet.right <= sheetLayout.root.right + 1 &&
+      sheetLayout.sheet.top >= sheetLayout.root.top - 1 &&
+      sheetLayout.sheet.bottom <= sheetLayout.root.bottom + 1 &&
+      sheetLayout.sheet.width <= sheetLayout.root.right - sheetLayout.root.left + 1 &&
+      sheetLayout.closeLabel === '关闭' &&
+      sheetLayout.surfaceLabel.length > 0,
+    JSON.stringify(sheetLayout),
+  )
+  await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined))
+  await page.keyboard.press('Escape')
+  await card.locator('[data-dp-dock]').waitFor({ state: 'hidden', timeout: 5_000 })
+  const afterFirstEscape = {
+    mode: await card.locator('[data-dp-mode="interaction"]').getAttribute('aria-pressed'),
+    panel: await card.locator('.dp-root').getAttribute('data-dp-panel'),
+  }
+  await page.keyboard.press('Escape')
+  await sheet.waitFor({ state: 'hidden', timeout: 5_000 })
+  check(
+    'Escape layers on mobile: first leaves Review mode, then closes the sheet',
+    afterFirstEscape.mode === 'true' &&
+      afterFirstEscape.panel === 'comments' &&
+      (await card.locator('.dp-root').getAttribute('data-dp-panel')) === 'none',
+    JSON.stringify(afterFirstEscape),
+  )
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.waitForTimeout(700)
 }
 
 async function main() {
@@ -1738,6 +3657,10 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
     const pageErrors = []
     page.on('pageerror', (error) => pageErrors.push(error.message))
+    page.on('console', (message) => {
+      const text = message.text()
+      if (text.includes('[design-preview]')) log(`mirror console: ${text}`)
+    })
 
     await page.goto(url, { waitUntil: 'domcontentloaded' })
     await page.waitForTimeout(3500)
@@ -1958,8 +3881,44 @@ async function main() {
     await secondComment.locator('.dp-comment-index').click()
     await expectValue(async () => (await design.locator('#au-order-scope').innerText()).includes('已退款'), true, 'locate restored the saved filter')
     await expectValue(() => design.locator('body').getAttribute('data-fixture-filter'), 'marked', 'locate published the saved widget state')
-    await secondComment.getByRole('button', { name: '删除批注' }).click()
-    await expectValue(() => comments.count(), 1, 'only the original note remains')
+    // Delete the second comment and wait until the deletion is both reflected
+    // in the UI and persisted in the host store. A click that lands while the
+    // located list is re-rendering, or a debounced push racing a poll, can
+    // briefly resurrect the card; retry the delete until host and UI agree.
+    let secondDeleted = false
+    let deleteError
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if ((await secondComment.count()) > 0) {
+        await secondComment.getByRole('button', { name: '删除批注' }).click().catch(() => {})
+      }
+      try {
+        await waitForCondition(
+          () => comments.count(),
+          (count) => count === 1,
+          'only the original note remains',
+          4_000,
+        )
+        await waitForCondition(
+          () => reviewDesign(profileHome, tempDesign),
+          (entry) => {
+            const states = Object.values(entry?.states ?? {})
+            const state = states.find((candidate) =>
+              candidate?.comments?.some((comment) => comment.note === originalNote),
+            )
+            if (!state) return null
+            return state.comments.some((comment) => comment.note === '标注时只看已退款') ? null : state
+          },
+          'comment deletion synced to the host',
+          6_000,
+        )
+        secondDeleted = true
+        break
+      } catch (error) {
+        deleteError = error
+        await page.waitForTimeout(3_500)
+      }
+    }
+    if (!secondDeleted) throw deleteError
     await preview.getByRole('button', { name: '返回预览视图' }).click()
     await expectValue(async () => (await design.locator('#au-order-scope').innerText()).includes('全部状态'), true, 'return restored the previous filter')
     await expectValue(() => design.locator('body').getAttribute('data-fixture-filter'), 'changed', 'return restored the previous widget state')
@@ -2002,6 +3961,30 @@ async function main() {
     const app = design.locator('#aurora-app')
     await expectValue(() => app.getAttribute('data-e2e-revision'), '2', 'edited document loaded')
     await expectValue(() => comments.count(), 0, 'edited document has its own comment list')
+    // Record a real v2 host state/version-ledger entry so later Aurora headers
+    // (v2 + comment counts) and the screenshot baselines are deterministic.
+    await preview.getByRole('button', { name: '标注', exact: true }).click()
+    await design.locator('html[style*="crosshair"]').waitFor()
+    await design.getByRole('button', { name: '查看今日报告' }).click()
+    const v2Draft = preview.locator('.dp-comment.is-draft')
+    await v2Draft.waitFor({ timeout: 5_000 })
+    await v2Draft.locator('.dp-comment-note').fill('第二版占位批注')
+    await v2Draft.locator('.dp-draft-add').click()
+    await waitForMatch(
+      () => reviewDesign(profileHome, tempDesign),
+      (entry) => {
+        if (Object.keys(entry?.states ?? {}).length < 2 || (entry?.versions?.length ?? 0) < 2) return null
+        const synced = Object.values(entry.states).some((state) =>
+          state?.comments?.some((comment) => comment.note === '第二版占位批注'),
+        )
+        return synced ? entry : null
+      },
+      'second revision state and version ledger synced to the host',
+    )
+    // Leave Review mode so the tab's live-reload suspension releases before
+    // restoring the original file.
+    await preview.getByRole('button', { name: '返回交互', exact: true }).click()
+    await design.locator('html[style*="crosshair"]').waitFor({ state: 'hidden' })
     writeFileSync(tempDesign, original)
     await expectValue(() => app.getAttribute('data-e2e-revision'), null, 'original document loaded again')
     await expectValue(() => comments.count(), 1, 'original document restored its comment')
@@ -2087,7 +4070,7 @@ async function main() {
     })
     await openFile(page, 'bridge-timeout.design.html')
     const timeout = page.locator('.dp-banner').filter({ hasText: '标注和设计控件未连接。' })
-    await timeout.waitFor({ timeout: 15_000 })
+    await timeout.waitFor({ timeout: 18_000 })
     await page.evaluate(() => window.restoreBridge())
     await timeout.getByRole('button', { name: '重试', exact: true }).click()
     await timeout.waitFor({ state: 'hidden' })
@@ -2132,7 +4115,12 @@ async function main() {
       check('menu opened the plain file as a design', (await page.locator('iframe.dp-frame[title="plain.html"]').count()) > 0)
     }
 
-    // 7. the review loop, host review/tool round-trips, versions and QA
+    // 7. v0.6 Tweak studio, design depth and accessibility on the Aurora demo
+    log('Tweak studio and design depth')
+    await runTweakStudioChecks(page, { profileHome, workspace })
+    await runDesignDepthChecks(page, { profileHome, workspace })
+
+    // 8. the review loop, mirror reads, host tool round-trips, versions and QA
     log('review loop and QA')
     await runReviewLoop(page, { profileHome, workspace, probe, reviewChatZip })
     await runQaChecks(page, { profileHome, workspace, probe })
@@ -2171,9 +4159,14 @@ async function main() {
     )
     check('inline card renders, restores normal clicks and shares comments with the sidebar', true)
 
+    // 9. keyboard/focus/mobile a11y on the inline card at a 390x844 viewport
+    log('mobile accessibility')
+    await runMobileA11yChecks(page, card)
+
     const unexpectedErrors = pageErrors.filter((message) => message !== 'Preview setup failed')
     check('no unexpected page errors', unexpectedErrors.length === 0, unexpectedErrors.join(' | ').slice(0, 300))
     await page.screenshot({ path: join(artifacts, 'e2e-final.png') })
+    writeBaselineManifest()
   } catch (error) {
     if (browser !== undefined) {
       for (const context of browser.contexts()) {

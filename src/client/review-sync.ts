@@ -436,13 +436,17 @@ export class ReviewSyncController {
       return 'local'
     }
     this.markOnline()
-    this.tombstones.clear()
-    this.pendingResolve.clear()
     if (result.state) {
       this.applyRemoteState(result.state)
     } else {
       this.hostSig = signatureOf(payload)
     }
+    // Keep tombstones/overrides for ids the host still reports (e.g. a poll
+    // racing the accepted sync): a stale state must not resurrect a deletion.
+    // Drop only the ids the accepted sync result no longer contains.
+    const remoteIds = new Set((result.state?.comments ?? payload).map((comment) => comment.id))
+    for (const id of [...this.tombstones]) if (!remoteIds.has(id)) this.tombstones.delete(id)
+    for (const id of [...this.pendingResolve.keys()]) if (!remoteIds.has(id)) this.pendingResolve.delete(id)
     const after = this.callbacks.getComments()
     if (!this.agrees(after)) this.schedulePush()
     return 'synced'

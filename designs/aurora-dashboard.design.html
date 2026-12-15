@@ -1,33 +1,64 @@
 <style>
   html, body { margin: 0; padding: 0; }
+  /*
+    Design tokens: `--dp-token-*` custom properties are discovered by the
+    preview's Design Tokens panel and can be edited/exported live. The design
+    uses them through the `#aurora-app` variables below with literal fallbacks
+    so it still renders correctly in a plain browser.
+  */
+  :root {
+    --dp-token-color-surface: light-dark(#ffffff, #141821);
+    --dp-token-color-surface-2: light-dark(#f7f8fc, #1b202b);
+    --dp-token-color-surface-3: light-dark(#eef1f7, #232a37);
+    --dp-token-color-text: light-dark(#14161c, #eef1f8);
+    --dp-token-color-muted: light-dark(#5f6675, #9aa3b5);
+    --dp-token-color-faint: light-dark(#6b7280, #8b92a2);
+    --dp-token-color-line: light-dark(#e5e8f0, #262d3a);
+    --dp-token-color-line-2: light-dark(#d4d9e4, #343d4e);
+    --dp-token-color-ok: light-dark(#096b4b, #4bd6a4);
+    --dp-token-color-warn: light-dark(#7a4e0b, #efc36a);
+    --dp-token-color-danger: light-dark(#a62b2b, #f08f8f);
+    --dp-token-color-info: light-dark(#1d56c9, #7aa7ff);
+    --dp-token-color-accent-ink: light-dark(#4f3fc4, #cfc8ff);
+    --dp-token-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --dp-token-radius-control: 10px;
+    --dp-token-layout-max: 1340px;
+    --dp-token-space-gutter: 22px;
+  }
   #aurora-app {
     --bg: light-dark(#f3f5fa, #0a0c11);
-    --surface: light-dark(#ffffff, #141821);
-    --surface-2: light-dark(#f7f8fc, #1b202b);
-    --surface-3: light-dark(#eef1f7, #232a37);
-    --text: light-dark(#14161c, #eef1f8);
-    --muted: light-dark(#5f6675, #9aa3b5);
-    --faint: light-dark(#8b92a2, #707a8e);
-    --line: light-dark(#e5e8f0, #262d3a);
-    --line-2: light-dark(#d4d9e4, #343d4e);
+    --surface: var(--dp-token-color-surface, light-dark(#ffffff, #141821));
+    --surface-2: var(--dp-token-color-surface-2, light-dark(#f7f8fc, #1b202b));
+    --surface-3: var(--dp-token-color-surface-3, light-dark(#eef1f7, #232a37));
+    --text: var(--dp-token-color-text, light-dark(#14161c, #eef1f8));
+    --muted: var(--dp-token-color-muted, light-dark(#5f6675, #9aa3b5));
+    --faint: var(--dp-token-color-faint, light-dark(#6b7280, #8b92a2));
+    --line: var(--dp-token-color-line, light-dark(#e5e8f0, #262d3a));
+    --line-2: var(--dp-token-color-line-2, light-dark(#d4d9e4, #343d4e));
     --accent: #6c5ce7;
+    --accent-ink: var(--dp-token-color-accent-ink, light-dark(#4f3fc4, #cfc8ff));
     --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
     --chart-accent: #16b8a6;
-    --ok: light-dark(#0f8a5f, #4bd6a4);
+    --chart-token: var(--dp-token-color-chart, #16b8a6);
+    --ok: var(--dp-token-color-ok, light-dark(#096b4b, #4bd6a4));
     --ok-soft: color-mix(in srgb, var(--ok) 14%, transparent);
-    --warn: light-dark(#a06a12, #efc36a);
+    --warn: var(--dp-token-color-warn, light-dark(#7a4e0b, #efc36a));
     --warn-soft: color-mix(in srgb, var(--warn) 16%, transparent);
-    --danger: light-dark(#c23a3a, #f08f8f);
+    --danger: var(--dp-token-color-danger, light-dark(#a62b2b, #f08f8f));
     --danger-soft: color-mix(in srgb, var(--danger) 14%, transparent);
-    --info: light-dark(#2f6fed, #7aa7ff);
+    --info: var(--dp-token-color-info, light-dark(#1d56c9, #7aa7ff));
     --info-soft: color-mix(in srgb, var(--info) 14%, transparent);
     --radius: 18px;
     --fs: 1;
     --pad: 18px;
     --gap: 16px;
     --rail: 244px;
-    --shadow: 0 24px 50px -34px rgba(15, 20, 35, 0.5);
-    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --control-radius: var(--dp-token-radius-control, 10px);
+    --layout-max: var(--dp-token-layout-max, 1340px);
+    --gutter: var(--dp-token-space-gutter, 22px);
+    --motion-fast: var(--dp-token-motion-fast, 0.15s);
+    --shadow: var(--dp-token-shadow-card, 0 24px 50px -34px rgba(15, 20, 35, 0.5));
+    --font: var(--dp-token-font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif);
     min-height: 100vh;
     display: grid;
     grid-template-columns: var(--rail) minmax(0, 1fr);
@@ -42,8 +73,9 @@
     overflow-x: hidden;
   }
   #aurora-app *, #aurora-app *::before, #aurora-app *::after { box-sizing: border-box; }
-  #aurora-app button, #aurora-app input { font: inherit; color: inherit; }
-  #aurora-app a { color: inherit; text-decoration: none; }
+  #aurora-app [hidden] { display: none !important; }
+  #aurora-app button, #aurora-app input { font: inherit; }
+  #aurora-app a { text-decoration: none; }
   #aurora-app h1, #aurora-app h2, #aurora-app h3, #aurora-app p, #aurora-app ol, #aurora-app ul { margin: 0; padding: 0; }
   #aurora-app h1 { font-size: 1.9em; line-height: 1.16; letter-spacing: -0.03em; }
   #aurora-app h2 { font-size: 0.96em; line-height: 1.3; letter-spacing: -0.01em; }
@@ -86,16 +118,16 @@
   .au-nav a {
     display: flex; align-items: center; gap: 10px; padding: 9px 10px;
     border-radius: 10px; color: var(--muted); font-weight: 550; font-size: 0.93em;
-    transition: background-color 0.15s, color 0.15s;
+    transition: background-color var(--motion-fast), color var(--motion-fast);
   }
   .au-nav a svg { width: 18px; height: 18px; flex: none; }
   .au-nav a:hover { background: var(--surface-2); color: var(--text); }
-  .au-nav a.active { background: var(--accent-soft); color: var(--accent); }
+  .au-nav a.active { background: var(--accent-soft); color: var(--accent-ink); }
   .au-badge {
     margin-left: auto; min-width: 22px; padding: 1px 6px; border-radius: 999px;
     background: var(--surface-3); color: var(--muted); font-size: 0.72em; font-weight: 650; text-align: center;
   }
-  .au-nav a.active .au-badge { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
+  .au-nav a.active .au-badge { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent-ink); }
   .au-switch {
     margin-top: auto; display: flex; flex-direction: column; gap: 10px;
     padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2);
@@ -103,7 +135,7 @@
   .au-switch-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
   .au-switch-icon {
     display: grid; place-items: center; width: 30px; height: 30px; flex: none;
-    border-radius: 9px; background: color-mix(in srgb, var(--accent) 16%, var(--surface)); color: var(--accent); font-weight: 750;
+    border-radius: 9px; background: color-mix(in srgb, var(--accent) 16%, var(--surface)); color: var(--accent-ink); font-weight: 750;
   }
   .au-switch-head strong { display: block; font-size: 0.86em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .au-switch-head small { display: block; color: var(--faint); font-size: 0.74em; }
@@ -131,7 +163,7 @@
     color: var(--faint);
   }
   .au-search svg { width: 15px; height: 15px; flex: none; }
-  .au-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 0.86em; }
+  .au-search input { flex: 1; min-width: 0; min-height: 24px; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 0.86em; }
   .au-search input::placeholder { color: var(--faint); }
   .au-search kbd {
     padding: 1px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-2);
@@ -146,7 +178,7 @@
   .au-avatar {
     display: grid; place-items: center; width: 34px; height: 34px; flex: none;
     border-radius: 50%; background: color-mix(in srgb, var(--accent) 18%, var(--surface));
-    color: var(--accent); font-weight: 700; font-size: 0.84em;
+    color: var(--accent-ink); font-weight: 700; font-size: 0.84em;
   }
   .au-avatar-user { border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); }
   .au-avatar-rail { width: 30px; height: 30px; font-size: 0.78em; }
@@ -155,16 +187,16 @@
   .au-icon-btn {
     display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px;
     border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--muted);
-    cursor: pointer; transition: background-color 0.15s, color 0.15s;
+    cursor: pointer; transition: background-color var(--motion-fast), color var(--motion-fast);
   }
   .au-icon-btn svg { width: 17px; height: 17px; }
   .au-icon-btn:hover { background: var(--surface-2); color: var(--text); }
   .au-icon-btn.au-menu { display: none; }
   .au-btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    height: 34px; padding: 0 14px; border: 1px solid transparent; border-radius: 10px;
+    height: 34px; padding: 0 14px; border: 1px solid transparent; border-radius: var(--control-radius, 10px);
     font-size: 0.86em; font-weight: 600; cursor: pointer; white-space: nowrap;
-    transition: filter 0.15s, background-color 0.15s, border-color 0.15s;
+    transition: filter var(--motion-fast), background-color var(--motion-fast), border-color var(--motion-fast);
   }
   .au-btn-primary { background: var(--accent); color: #fff; box-shadow: 0 10px 22px -14px var(--accent); }
   .au-btn-primary:hover { filter: brightness(1.07); }
@@ -174,7 +206,7 @@
   .au-btn-xs { height: 26px; padding: 0 9px; border-radius: 7px; font-size: 0.74em; }
 
   .au-content {
-    width: 100%; max-width: 1340px; margin: 0 auto; padding: 22px;
+    width: 100%; max-width: var(--layout-max, 1340px); margin: 0 auto; padding: var(--gutter, 22px);
     display: flex; flex-direction: column; gap: var(--gap);
   }
   .au-hero {
@@ -343,6 +375,74 @@
 
   .au-scrim { position: fixed; inset: 0; z-index: 40; background: rgba(8, 10, 16, 0.42); backdrop-filter: blur(2px); }
 
+  /* ---- Multi-screen / design-depth states ------------------------------- */
+  .au-state-banner {
+    display: flex; align-items: center; gap: 10px;
+    margin: 12px var(--gutter, 22px) 0; padding: 9px 12px;
+    border: 1px solid var(--line); border-left: 3px solid var(--accent);
+    border-radius: var(--control-radius, 10px); background: var(--surface-2);
+    color: var(--text); font-size: 0.84em;
+  }
+  .au-state-banner[data-dp-state-banner="empty"] { border-left-color: var(--info); }
+  .au-state-banner[data-dp-state-banner="error"] { border-left-color: var(--danger); }
+  .au-state-banner-text { flex: 1; min-width: 0; }
+  .au-state-spinner {
+    width: 12px; height: 12px; flex: none; border-radius: 50%;
+    border: 2px solid var(--line-2); border-top-color: var(--accent);
+    animation: au-spin 0.8s linear infinite;
+  }
+  @keyframes au-spin { to { transform: rotate(360deg); } }
+  .au-chart-placeholder {
+    display: grid; place-items: center; min-height: 260px; padding: 16px;
+    border: 1px dashed var(--line-2); border-radius: var(--radius);
+    color: var(--faint); font-size: 0.86em; text-align: center;
+  }
+  .au-state-row td { padding: 26px 0 !important; text-align: center !important; color: var(--faint); }
+
+  /* ---- Orders screen ----------------------------------------------------- */
+  .au-page-head {
+    display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+    gap: 14px; padding: 2px 2px 0;
+  }
+  .au-page-head h1 { font-size: 1.55em; }
+  .au-page-sub { margin-top: 6px !important; color: var(--muted); font-size: 0.86em; }
+  .au-page-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .au-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .au-filter-chip {
+    height: 28px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px;
+    background: var(--surface); color: var(--muted); font-size: 0.78em; font-weight: 600; cursor: pointer;
+    transition: background-color var(--motion-fast), color var(--motion-fast), border-color var(--motion-fast);
+  }
+  .au-filter-chip:hover { background: var(--surface-2); color: var(--text); }
+  .au-filter-chip.active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--accent-ink); }
+  .au-page-scope { margin-left: auto; color: var(--faint); font-size: 0.78em; }
+  .au-kpi-mini { padding: 13px 15px; }
+  .au-kpi-mini .au-kpi-value { font-size: 1.35em; margin-top: 6px; }
+
+  /* ---- Analytics screen -------------------------------------------------- */
+  .au-chart-token { fill: var(--chart-token, #16b8a6); }
+  .au-channel-bars { display: flex; flex-direction: column; gap: 13px; list-style: none; }
+  .au-channel-bars li { display: grid; grid-template-columns: 64px minmax(0, 1fr) 54px; align-items: center; gap: 10px; font-size: 0.84em; }
+  .au-channel-bars .au-channel-name { color: var(--muted); }
+  .au-channel-bars .au-channel-bar { height: 9px; }
+  .au-channel-bars .au-channel-bar i { background: var(--chart-token, #16b8a6); }
+  .au-channel-bars b { text-align: right; font-variant-numeric: tabular-nums; }
+  .au-funnel { display: flex; flex-direction: column; gap: 9px; list-style: none; }
+  .au-funnel li { display: grid; grid-template-columns: 58px minmax(0, 1fr) 72px; align-items: center; gap: 10px; font-size: 0.82em; }
+  .au-funnel-name { color: var(--muted); }
+  .au-funnel-track { height: 24px; border-radius: 8px; background: var(--surface-2); overflow: hidden; }
+  .au-funnel-track i { display: block; height: 100%; border-radius: inherit; background: color-mix(in srgb, var(--chart-token, #16b8a6) 82%, transparent); }
+  .au-funnel b { text-align: right; font-variant-numeric: tabular-nums; }
+  .au-insights { display: flex; flex-direction: column; gap: 11px; list-style: none; }
+  .au-insights li { display: flex; gap: 9px; align-items: flex-start; font-size: 0.84em; line-height: 1.5; color: var(--muted); }
+  .au-insights li strong { color: var(--text); }
+  .au-insight-dot { width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; flex: none; background: var(--chart-token, #16b8a6); }
+  .au-rank { width: 100%; border-collapse: collapse; font-size: 0.82em; }
+  .au-rank th, .au-rank td { padding: 9px 8px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .au-rank th { color: var(--faint); font-size: 0.88em; font-weight: 550; }
+  .au-rank tbody tr:last-child td { border-bottom: 0; }
+  .au-rank td:last-child, .au-rank th:last-child { text-align: right; }
+
   @media (max-width: 1180px) {
     .au-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .au-grid { grid-template-columns: minmax(0, 1fr); }
@@ -361,6 +461,7 @@
     .au-hero { grid-template-columns: minmax(0, 1fr); }
     .au-hero-side { justify-self: stretch; }
     .au-content { padding: 16px; }
+    .au-state-banner { margin: 10px 16px 0; }
   }
   @media (max-width: 820px) {
     #aurora-app { grid-template-columns: minmax(0, 1fr); }
@@ -396,6 +497,8 @@
     .au-table td::before { content: attr(data-label); color: var(--faint); font-size: 0.86em; }
     .au-table td.au-empty { display: block; text-align: center; }
     .au-table td.au-empty::before { content: ""; }
+    .au-state-row td { display: block !important; text-align: center !important; }
+    .au-state-row td::before { content: "" !important; }
     .au-customer { justify-content: flex-end; }
   }
   @media (max-width: 640px) {
@@ -411,20 +514,33 @@
     .au-kpi-value { font-size: 1.25em; }
     .au-channels-foot { flex-direction: column; gap: 4px; }
     .au-activity { order: 4; }
+    .au-page-head h1 { font-size: 1.32em; }
+    .au-page-actions .au-btn { flex: 1; }
+    .au-filter-row { gap: 6px; }
+    .au-page-scope { margin-left: 0; width: 100%; }
   }
   @media (max-width: 430px) {
     .au-content { padding: 12px; }
+    .au-state-banner { margin: 10px 12px 0; }
     .au-kpis { grid-template-columns: minmax(0, 1fr); }
     .au-hero-side { flex-direction: row; align-items: center; }
     .au-hero-sub { font-size: 0.88em; }
     .au-ring { width: 72px; }
+    .au-channel-bars li { grid-template-columns: 54px minmax(0, 1fr) 44px; gap: 7px; }
+    .au-funnel li { grid-template-columns: 48px minmax(0, 1fr) 60px; gap: 7px; }
   }
   @media (prefers-reduced-motion: reduce) {
     #aurora-app *, #aurora-app *::before, #aurora-app *::after { transition: none !important; animation: none !important; }
   }
 </style>
 
-<div id="aurora-app" aria-label="星图分析仪表盘">
+<div
+  id="aurora-app"
+  aria-label="星图分析仪表盘"
+  data-dp-screens="switch"
+  data-dp-states="default,loading,empty,error"
+  data-dp-tokens='{"color-chart":"#16b8a6","shadow-card":"0 24px 50px -34px rgba(15, 20, 35, 0.5)","motion-fast":"0.15s"}'
+>
   <aside class="au-rail" aria-label="主导航">
     <div class="au-brand">
       <span class="au-logo" aria-hidden="true">A</span>
@@ -432,29 +548,17 @@
     </div>
 
     <nav class="au-nav" aria-label="产品导航">
-      <a href="#" class="active" aria-current="page">
+      <a href="#dashboard" class="active" aria-current="page" data-dp-goto="dashboard">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/></svg>
         <span class="au-label">总览</span><b class="au-badge">18</b>
       </a>
-      <a href="#">
+      <a href="#orders" data-dp-goto="orders">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/><path d="M9 8h6M9 12h6"/></svg>
         <span class="au-label">订单</span><b class="au-badge">24</b>
       </a>
-      <a href="#">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>
-        <span class="au-label">商品</span>
-      </a>
-      <a href="#">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.2 2.7-5.2 6-5.2s6 2 6 5.2"/><path d="M16 5.5a3 3 0 0 1 0 5.6M17.5 14.9c2 .7 3.5 2.2 3.5 4.3"/></svg>
-        <span class="au-label">客户</span>
-      </a>
-      <a href="#">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4l10 5V5z"/><path d="M14 8.5a3.5 3.5 0 0 1 0 7M4 10H2v4h2"/></svg>
-        <span class="au-label">营销</span>
-      </a>
-      <a href="#">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21h-4v-.08a1.7 1.7 0 0 0-1-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1H3v-4h.08a1.7 1.7 0 0 0 1.56-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.56V3h4v.08a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.56 1H21v4h-.08a1.7 1.7 0 0 0-1.56 1z"/></svg>
-        <span class="au-label">设置</span>
+      <a href="#analytics" data-dp-goto="analytics">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+        <span class="au-label">分析</span><b class="au-badge">4.8%</b>
       </a>
     </nav>
 
@@ -480,7 +584,7 @@
       <button type="button" class="au-icon-btn au-menu" id="au-menu" aria-label="打开导航">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>
-      <nav class="au-crumb" aria-label="面包屑"><span>工作台</span><span class="au-slash">/</span><strong>总览</strong></nav>
+      <nav class="au-crumb" aria-label="面包屑"><span>工作台</span><span class="au-slash">/</span><strong id="au-crumb-current">总览</strong></nav>
       <label class="au-search">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
         <input type="search" placeholder="搜索订单、客户或商品" aria-label="搜索订单、客户或商品" />
@@ -498,7 +602,13 @@
       </div>
     </header>
 
-    <main class="au-content">
+    <div class="au-state-banner" id="au-state-banner" data-dp-state-banner="default" role="status" hidden>
+      <span class="au-state-spinner" id="au-state-spinner" aria-hidden="true" hidden></span>
+      <span class="au-state-banner-text" id="au-state-banner-text"></span>
+      <button type="button" class="au-btn au-btn-primary au-btn-xs" id="au-state-retry" data-dp-state-retry="" hidden>重试</button>
+    </div>
+
+    <main class="au-content" data-dp-screen="dashboard" data-dp-screen-label="总览" data-dp-screen-active="true">
       <section class="au-hero" aria-label="今日概览">
         <div class="au-hero-glow" aria-hidden="true"></div>
         <div class="au-hero-copy">
@@ -561,14 +671,13 @@
           </div>
           <div class="au-chart-legend" id="au-chart-legend"></div>
           <div class="au-chart-host" id="au-chart-svg" style="height:260px"></div>
+          <div class="au-chart-placeholder" id="au-chart-placeholder" hidden></div>
         </article>
 
         <article class="au-card au-channels" aria-label="渠道占比">
           <div class="au-card-head">
             <div class="au-card-title"><h2>渠道占比</h2><p>本月新客 2,846</p></div>
-            <button type="button" class="au-icon-btn" aria-label="渠道设置">
-              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
-            </button>
+            <a class="au-btn au-btn-ghost au-btn-sm" href="#analytics" data-dp-goto="analytics">查看渠道分析</a>
           </div>
           <ul class="au-channel-list">
             <li><span class="au-channel-dot" style="--c:#1f2430"></span><span class="au-channel-name">抖音</span><span class="au-channel-bar"><i style="width:42%;--c:#1f2430"></i></span><b>42%</b></li>
@@ -583,7 +692,7 @@
         <article class="au-card au-orders" id="au-orders-card" aria-label="最近订单">
           <div class="au-card-head">
             <div class="au-card-title"><h2>最近订单</h2><p id="au-order-scope">全部状态 · 8 单</p></div>
-            <button type="button" class="au-btn au-btn-ghost au-btn-sm" id="au-all-orders">查看全部</button>
+            <button type="button" class="au-btn au-btn-ghost au-btn-sm" id="au-all-orders" data-dp-goto="orders">查看全部</button>
           </div>
           <div class="au-table-wrap">
             <table class="au-table">
@@ -598,7 +707,7 @@
         <article class="au-card au-activity" id="au-activity" aria-label="团队动态">
           <div class="au-card-head">
             <div class="au-card-title"><h2>团队动态</h2><p>今天</p></div>
-            <button type="button" class="au-btn au-btn-ghost au-btn-sm">查看全部</button>
+            <a class="au-btn au-btn-ghost au-btn-sm" href="#analytics" data-dp-goto="analytics">团队分析</a>
           </div>
           <ol class="au-feed">
             <li><span class="au-feed-dot ok" aria-hidden="true"></span><div><p>订单 <strong>#A-2481</strong> 已完成支付</p><small>周予安 · 2 分钟前</small></div></li>
@@ -607,6 +716,139 @@
             <li><span class="au-feed-dot" aria-hidden="true"></span><div><p>退款申请 <strong>#A-2477</strong> 等待处理</p><small>客服组 · 34 分钟前</small></div></li>
             <li><span class="au-feed-dot ok" aria-hidden="true"></span><div><p>本周目标进度更新为 <strong>72%</strong></p><small>系统 · 1 小时前</small></div></li>
           </ol>
+        </article>
+      </section>
+    </main>
+
+    <main class="au-content" data-dp-screen="orders" data-dp-screen-label="订单" hidden>
+      <div class="au-page-head">
+        <div>
+          <p class="au-eyebrow"><span class="au-pulse" aria-hidden="true"></span>订单管理 · 实时更新</p>
+          <h1>全部订单</h1>
+          <p class="au-page-sub">共 8 笔订单 · 今日新增 18 笔 · 待处理退款 3 笔</p>
+        </div>
+        <div class="au-page-actions">
+          <button type="button" class="au-btn au-btn-ghost" data-dp-goto="dashboard">返回总览</button>
+          <button type="button" class="au-btn au-btn-ghost" data-au-dialog="au-export">导出 CSV</button>
+          <button type="button" class="au-btn au-btn-primary" data-dp-goto="analytics">查看分析</button>
+        </div>
+      </div>
+
+      <section class="au-kpis" aria-label="订单概览">
+        <article class="au-card au-kpi-mini" aria-label="全部订单">
+          <div class="au-kpi-top"><span>全部订单</span><span class="au-delta up">今日 +18</span></div>
+          <div class="au-kpi-value">8</div>
+          <p class="au-kpi-sub">全部状态合计</p>
+        </article>
+        <article class="au-card au-kpi-mini" aria-label="已完成订单">
+          <div class="au-kpi-top"><span>已完成</span><span class="au-delta up">50%</span></div>
+          <div class="au-kpi-value">4</div>
+          <p class="au-kpi-sub">已支付并完成</p>
+        </article>
+        <article class="au-card au-kpi-mini" aria-label="处理中订单">
+          <div class="au-kpi-top"><span>处理中</span><span class="au-status info">2 单</span></div>
+          <div class="au-kpi-value">2</div>
+          <p class="au-kpi-sub">另有 1 单待发货</p>
+        </article>
+        <article class="au-card au-kpi-mini" aria-label="已退款订单">
+          <div class="au-kpi-top"><span>已退款</span><span class="au-status danger">1 单</span></div>
+          <div class="au-kpi-value">1</div>
+          <p class="au-kpi-sub">退款金额 ¥3,200</p>
+        </article>
+      </section>
+
+      <article class="au-card" aria-label="订单列表">
+        <div class="au-card-head">
+          <div class="au-card-title"><h2>订单列表</h2><p id="au-page-scope">全部状态 · 8 单</p></div>
+          <button type="button" class="au-btn au-btn-ghost au-btn-sm" data-dp-goto="analytics">查看转化分析</button>
+        </div>
+        <div class="au-filter-row" role="group" aria-label="按状态筛选订单">
+          <button type="button" class="au-filter-chip active" data-au-order-filter="all" aria-pressed="true">全部</button>
+          <button type="button" class="au-filter-chip" data-au-order-filter="done" aria-pressed="false">已完成</button>
+          <button type="button" class="au-filter-chip" data-au-order-filter="processing" aria-pressed="false">处理中</button>
+          <button type="button" class="au-filter-chip" data-au-order-filter="shipping" aria-pressed="false">待发货</button>
+          <button type="button" class="au-filter-chip" data-au-order-filter="refunded" aria-pressed="false">已退款</button>
+        </div>
+        <div class="au-table-wrap">
+          <table class="au-table">
+            <thead>
+              <tr><th>订单</th><th>客户</th><th class="au-col-source">来源</th><th>金额</th><th>状态</th><th>时间</th></tr>
+            </thead>
+            <tbody id="au-all-orders-body"></tbody>
+          </table>
+        </div>
+      </article>
+    </main>
+
+    <main class="au-content" data-dp-screen="analytics" data-dp-screen-label="分析" hidden>
+      <div class="au-page-head">
+        <div>
+          <p class="au-eyebrow"><span class="au-pulse" aria-hidden="true"></span>数据分析 · 最近 30 天</p>
+          <h1>渠道与转化分析</h1>
+          <p class="au-page-sub">数据更新于 12 月 3 日 09:30 · 样本 26,840 次访问</p>
+        </div>
+        <div class="au-page-actions">
+          <button type="button" class="au-btn au-btn-ghost" data-dp-goto="dashboard">返回总览</button>
+          <button type="button" class="au-btn au-btn-primary" data-dp-goto="orders">查看订单</button>
+        </div>
+      </div>
+
+      <section class="au-grid">
+        <article class="au-card" aria-label="渠道转化率">
+          <div class="au-card-head">
+            <div class="au-card-title"><h2>渠道转化率</h2><p>访问 → 下单 · 按渠道</p></div>
+            <span class="au-status ok">整体 4.8%</span>
+          </div>
+          <ul class="au-channel-bars">
+            <li><span class="au-channel-name">抖音</span><span class="au-channel-bar"><i style="width:48%"></i></span><b>4.8%</b></li>
+            <li><span class="au-channel-name">小红书</span><span class="au-channel-bar"><i style="width:52%"></i></span><b>5.2%</b></li>
+            <li><span class="au-channel-name">微信</span><span class="au-channel-bar"><i style="width:61%"></i></span><b>6.1%</b></li>
+            <li><span class="au-channel-name">搜索</span><span class="au-channel-bar"><i style="width:34%"></i></span><b>3.4%</b></li>
+          </ul>
+          <p class="au-note">微信渠道的转化率最高（6.1%），但流量占比仅 16%；搜索渠道还有优化空间。</p>
+        </article>
+
+        <article class="au-card" aria-label="转化漏斗">
+          <div class="au-card-head">
+            <div class="au-card-title"><h2>转化漏斗</h2><p>最近 30 天</p></div>
+          </div>
+          <ul class="au-funnel">
+            <li><span class="au-funnel-name">访问</span><span class="au-funnel-track"><i style="width:100%"></i></span><b>26,840</b></li>
+            <li><span class="au-funnel-name">加购</span><span class="au-funnel-track"><i style="width:62%"></i></span><b>4,120</b></li>
+            <li><span class="au-funnel-name">下单</span><span class="au-funnel-track"><i style="width:38%"></i></span><b>1,284</b></li>
+            <li><span class="au-funnel-name">支付</span><span class="au-funnel-track"><i style="width:34%"></i></span><b>1,196</b></li>
+          </ul>
+          <p class="au-note">加购到下单的流失最明显，建议优化结算页的优惠提示。</p>
+        </article>
+
+        <article class="au-card" aria-label="热销商品">
+          <div class="au-card-head">
+            <div class="au-card-title"><h2>热销商品</h2><p>按成交额排序</p></div>
+            <button type="button" class="au-btn au-btn-ghost au-btn-sm" data-dp-goto="orders">查看订单</button>
+          </div>
+          <div class="au-table-wrap">
+            <table class="au-rank">
+              <thead><tr><th>商品</th><th>销量</th><th>成交额</th></tr></thead>
+              <tbody>
+                <tr><td>秋冬针织衫</td><td>412</td><td>¥28,640</td></tr>
+                <tr><td>复古半身裙</td><td>286</td><td>¥19,980</td></tr>
+                <tr><td>羊毛围巾</td><td>198</td><td>¥12,460</td></tr>
+                <tr><td>便携保温杯</td><td>142</td><td>¥8,320</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="au-card" aria-label="关键结论">
+          <div class="au-card-head">
+            <div class="au-card-title"><h2>关键结论</h2><p>本周</p></div>
+          </div>
+          <ul class="au-insights">
+            <li><span class="au-insight-dot" aria-hidden="true"></span><p><strong>抖音</strong>仍是最大流量来源，贡献 42% 新客，转化率 4.8%。</p></li>
+            <li><span class="au-insight-dot" aria-hidden="true"></span><p><strong>微信</strong>转化率最高（6.1%），可尝试提高私域触达频次。</p></li>
+            <li><span class="au-insight-dot" aria-hidden="true"></span><p>加购到下单流失 <strong>68.8%</strong>，结算页体验是下周优化重点。</p></li>
+          </ul>
+          <p class="au-note">分析口径：最近 30 天，已剔除已退款订单。</p>
         </article>
       </section>
     </main>
@@ -639,6 +881,17 @@
     const ordersCard = document.getElementById('au-orders-card');
     const ordersBody = document.getElementById('au-orders-body');
     const orderScope = document.getElementById('au-order-scope');
+    const allOrdersBody = document.getElementById('au-all-orders-body');
+    const pageScope = document.getElementById('au-page-scope');
+    const stateBanner = document.getElementById('au-state-banner');
+    const stateBannerText = document.getElementById('au-state-banner-text');
+    const stateSpinner = document.getElementById('au-state-spinner');
+    const stateRetry = document.getElementById('au-state-retry');
+    const chartPlaceholder = document.getElementById('au-chart-placeholder');
+    const filterChips = Array.from(document.querySelectorAll('[data-au-order-filter]'));
+    const crumbCurrent = document.getElementById('au-crumb-current');
+    const navLinks = Array.from(document.querySelectorAll('.au-nav a'));
+    const screenEls = Array.from(app.querySelectorAll('[data-dp-screen]'));
     const menuButton = document.getElementById('au-menu');
     const scrim = document.getElementById('au-scrim');
 
@@ -733,7 +986,43 @@
       status: 'all',
     };
 
+    let pageStatus = 'all';
     const metricTabs = Array.from(document.querySelectorAll('[data-metric]'));
+
+    const STATE_BANNER_TEXT = {
+      loading: '正在加载最新数据…',
+      empty: '暂无数据，试试调整筛选条件或稍后再看。',
+      error: '数据加载失败，请重试。',
+    };
+    const STATE_ORDERS_TEXT = {
+      loading: '正在加载订单…',
+      empty: '暂无订单数据',
+      error: '订单加载失败，请重试',
+    };
+
+    function viewState() {
+      return app.getAttribute('data-dp-state') || 'default';
+    }
+
+    function orderRowHtml(order, index) {
+      const status = STATUS[order.status];
+      const color = AVATAR_COLORS[index % AVATAR_COLORS.length];
+      const avatar = state.avatars
+        ? '<span class="au-avatar sm" style="--c:' + color + '" aria-hidden="true">' + order.name.slice(0, 1) + '</span>'
+        : '';
+      return '<tr>' +
+        '<td data-label="订单"><span class="au-order-id">' + order.id + '</span></td>' +
+        '<td data-label="客户"><span class="au-customer">' + avatar + '<span>' + order.name + '</span></span></td>' +
+        '<td data-label="来源" class="au-col-source"><span class="au-channel">' + order.channel + '</span></td>' +
+        '<td data-label="金额" class="au-amount">' + CURRENCY.format(order.amount) + '</td>' +
+        '<td data-label="状态"><span class="au-status ' + status.tone + '">' + status.label + '</span></td>' +
+        '<td data-label="时间" class="au-time">' + order.time + '</td>' +
+        '</tr>';
+    }
+
+    function stateRowHtml(current) {
+      return '<tr class="au-state-row"><td colspan="6">' + (STATE_ORDERS_TEXT[current] || '') + '</td></tr>';
+    }
 
     function applyChrome() {
       app.style.setProperty('--accent', state.accent);
@@ -747,7 +1036,17 @@
       app.dataset.spark = state.showSpark ? 'on' : 'off';
     }
 
+    let lastChartMarkup = '';
+    let lastLegendMarkup = '';
+    let lastChartWidth = -1;
+
     function renderChart() {
+      if (viewState() !== 'default') {
+        applyDesignState();
+        return;
+      }
+      if (chartHost) chartHost.hidden = false;
+      if (chartPlaceholder) chartPlaceholder.hidden = true;
       const metric = state.metric === 'orders' ? 'orders' : 'income';
       const range = CHART[metric].series[state.range] ? state.range : '30';
       const series = CHART[metric].series[range];
@@ -763,9 +1062,11 @@
         tab.setAttribute('aria-selected', String(active));
       }
 
-      const width = Math.max(320, chartHost.clientWidth || 640);
+      const hostWidth = chartHost.clientWidth;
+      lastChartWidth = hostWidth;
+      const width = Math.max(320, hostWidth || 640);
       const height = Math.max(180, Number(state.chartHeight) || 260);
-      chartHost.style.height = height + 'px';
+      if (chartHost.style.height !== height + 'px') chartHost.style.height = height + 'px';
 
       const pad = { l: 46, r: 14, t: 16, b: 28 };
       const innerW = width - pad.l - pad.r;
@@ -826,13 +1127,20 @@
         svg += '<text x="' + cx(index).toFixed(1) + '" y="' + (height - 8) + '" text-anchor="middle" class="au-axis-label">' + label + '</text>';
       });
       svg += '</svg>';
-      chartHost.innerHTML = svg;
+      if (svg !== lastChartMarkup) {
+        chartHost.innerHTML = svg;
+        lastChartMarkup = svg;
+      }
 
       const legend = [];
       legend.push('<span class="au-legend-item"><i class="au-legend-dot"></i>实际' + (isIncome ? '收入' : '订单') + '</span>');
       if (state.goal) legend.push('<span class="au-legend-item"><i class="au-legend-dash"></i>目标</span>');
       legend.push('<span class="au-legend-note">' + RANGE_LABEL[range] + '</span>');
-      chartLegend.innerHTML = state.legend ? legend.join('') : '';
+      const legendMarkup = state.legend ? legend.join('') : '';
+      if (legendMarkup !== lastLegendMarkup) {
+        chartLegend.innerHTML = legendMarkup;
+        lastLegendMarkup = legendMarkup;
+      }
       chartLegend.hidden = !state.legend;
     }
 
@@ -846,28 +1154,73 @@
       app.dataset.source = state.source ? 'on' : 'off';
       const filterLabel = FILTERS[state.status] || FILTERS.all;
       const filtered = filteredOrders();
-      const shown = filtered.slice(0, Number(state.tableRows) || 6);
       orderScope.textContent = filterLabel + ' · ' + filtered.length + ' 单';
+      const current = viewState();
+      if (current !== 'default') {
+        ordersBody.innerHTML = stateRowHtml(current);
+        return;
+      }
+      const shown = filtered.slice(0, Number(state.tableRows) || 6);
 
       if (shown.length === 0) {
         ordersBody.innerHTML = '<tr><td colspan="6" class="au-empty">没有符合筛选的订单</td></tr>';
         return;
       }
-      ordersBody.innerHTML = shown.map((order, index) => {
-        const status = STATUS[order.status];
-        const color = AVATAR_COLORS[index % AVATAR_COLORS.length];
-        const avatar = state.avatars
-          ? '<span class="au-avatar sm" style="--c:' + color + '" aria-hidden="true">' + order.name.slice(0, 1) + '</span>'
-          : '';
-        return '<tr>' +
-          '<td data-label="订单"><span class="au-order-id">' + order.id + '</span></td>' +
-          '<td data-label="客户"><span class="au-customer">' + avatar + '<span>' + order.name + '</span></span></td>' +
-          '<td data-label="来源" class="au-col-source"><span class="au-channel">' + order.channel + '</span></td>' +
-          '<td data-label="金额" class="au-amount">' + CURRENCY.format(order.amount) + '</td>' +
-          '<td data-label="状态"><span class="au-status ' + status.tone + '">' + status.label + '</span></td>' +
-          '<td data-label="时间" class="au-time">' + order.time + '</td>' +
-          '</tr>';
-      }).join('');
+      ordersBody.innerHTML = shown.map(orderRowHtml).join('');
+    }
+
+    function renderOrdersPage() {
+      if (!allOrdersBody) return;
+      const filterLabel = FILTERS[pageStatus] || FILTERS.all;
+      const filtered = pageStatus === 'all' ? ORDERS : ORDERS.filter((order) => order.status === pageStatus);
+      if (pageScope) pageScope.textContent = filterLabel + ' · ' + filtered.length + ' 单';
+      for (const chip of filterChips) {
+        const active = chip.dataset.auOrderFilter === pageStatus;
+        chip.classList.toggle('active', active);
+        chip.setAttribute('aria-pressed', String(active));
+      }
+      const current = viewState();
+      if (current !== 'default') {
+        allOrdersBody.innerHTML = stateRowHtml(current);
+        return;
+      }
+      if (filtered.length === 0) {
+        allOrdersBody.innerHTML = '<tr><td colspan="6" class="au-empty">没有符合筛选的订单</td></tr>';
+        return;
+      }
+      allOrdersBody.innerHTML = filtered.map(orderRowHtml).join('');
+    }
+
+    function applyDesignState() {
+      const current = viewState();
+      const isDefault = current === 'default';
+      if (stateBanner) {
+        stateBanner.hidden = isDefault;
+        if (isDefault) {
+          stateBanner.removeAttribute('data-dp-state-banner');
+          if (stateBannerText) stateBannerText.textContent = '';
+        } else {
+          stateBanner.setAttribute('data-dp-state-banner', current);
+          if (stateBannerText) stateBannerText.textContent = STATE_BANNER_TEXT[current] || '';
+        }
+      }
+      if (stateSpinner) stateSpinner.hidden = current !== 'loading';
+      if (stateRetry) stateRetry.hidden = current !== 'error';
+      if (chartHost) chartHost.hidden = !isDefault;
+      if (chartPlaceholder) {
+        chartPlaceholder.hidden = isDefault;
+        if (!isDefault) {
+          chartPlaceholder.textContent =
+            current === 'loading' ? '正在加载图表…' : current === 'empty' ? '暂无图表数据' : '图表加载失败，请重试';
+        }
+      }
+      if (isDefault) {
+        renderChart();
+      } else if (chartLegend) {
+        chartLegend.hidden = true;
+      }
+      renderOrders();
+      renderOrdersPage();
     }
 
     for (const trigger of app.querySelectorAll('[data-au-dialog]')) {
@@ -883,11 +1236,23 @@
     for (const button of app.querySelectorAll('[data-au-close]')) {
       button.addEventListener('click', () => button.closest('dialog').close());
     }
-    document.getElementById('au-all-orders').addEventListener('click', () => {
-      state.status = 'all';
-      state.tableRows = ORDERS.length;
-      renderOrders();
-    });
+
+    for (const chip of filterChips) {
+      chip.addEventListener('click', () => {
+        const next = chip.dataset.auOrderFilter;
+        if (!Object.prototype.hasOwnProperty.call(FILTERS, next)) return;
+        pageStatus = next;
+        renderOrdersPage();
+      });
+    }
+    if (stateRetry) {
+      stateRetry.addEventListener('click', () => {
+        app.setAttribute('data-dp-state', 'default');
+        window.dispatchEvent(new CustomEvent('dsh-design-state-request', { detail: { state: 'default' } }));
+        applyDesignState();
+      });
+    }
+    window.addEventListener('dsh-design-state', () => applyDesignState());
 
     for (const tab of metricTabs) {
       tab.addEventListener('click', () => {
@@ -905,27 +1270,77 @@
     }
     if (menuButton) menuButton.addEventListener('click', () => setNav(app.dataset.nav !== 'open'));
     if (scrim) scrim.addEventListener('click', () => setNav(false));
-    for (const link of document.querySelectorAll('.au-nav a')) {
-      link.addEventListener('click', (event) => {
-        event.preventDefault();
-        for (const item of document.querySelectorAll('.au-nav a')) {
-          item.classList.remove('active');
-          item.removeAttribute('aria-current');
+
+    function showScreen(id, options) {
+      const target = screenEls.find((element) => element.getAttribute('data-dp-screen') === id);
+      if (!target) return false;
+      for (const element of screenEls) {
+        const active = element === target;
+        element.hidden = !active;
+        element.setAttribute('data-dp-screen-active', String(active));
+      }
+      for (const link of navLinks) {
+        const active = link.dataset.dpGoto === id;
+        link.classList.toggle('active', active);
+        if (active) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+      }
+      if (crumbCurrent) crumbCurrent.textContent = target.getAttribute('data-dp-screen-label') || id;
+      if (!options || options.scroll !== false) {
+        try {
+          window.scrollTo(0, 0);
+        } catch (error) {
+          // Scrolling is best-effort.
         }
-        link.classList.add('active');
-        link.setAttribute('aria-current', 'page');
-        setNav(false);
+      }
+      setNav(false);
+      return true;
+    }
+
+    // Prototype links work with and without the preview bridge. The bridge
+    // intercepts the same clicks in interaction mode and announces the active
+    // screen through `dsh-design-screen`; annotation mode lets the reviewer
+    // pin the link instead of navigating.
+    for (const trigger of app.querySelectorAll('[data-dp-goto]')) {
+      trigger.addEventListener('click', (event) => {
+        const target = trigger.getAttribute('data-dp-goto');
+        if (!target || target === '__back') return;
+        event.preventDefault();
+        showScreen(target);
       });
     }
+    for (const anchor of app.querySelectorAll('a[href^="#"]')) {
+      if (anchor.hasAttribute('data-dp-goto')) continue;
+      anchor.addEventListener('click', (event) => {
+        const id = (anchor.getAttribute('href') || '').slice(1);
+        if (id && showScreen(id)) event.preventDefault();
+      });
+    }
+    window.addEventListener('dsh-design-screen', (event) => {
+      const detail = event.detail;
+      if (detail && typeof detail.screen === 'string') showScreen(detail.screen, { scroll: false });
+    });
 
     applyChrome();
-    renderChart();
-    renderOrders();
+    applyDesignState();
 
-    if (typeof ResizeObserver !== 'undefined') {
-      new ResizeObserver(() => renderChart()).observe(chartHost);
+    // Never mutate the observed chart host synchronously inside a
+    // ResizeObserver callback: at narrow card widths Chrome reports
+    // "ResizeObserver loop completed with undelivered notifications" and the
+    // preview surfaces it as a design error. Defer through rAF and skip when
+    // the available width did not actually change.
+    let chartFrame = 0;
+    function scheduleChart() {
+      cancelAnimationFrame(chartFrame);
+      chartFrame = requestAnimationFrame(() => {
+        if (chartHost.clientWidth === lastChartWidth) return;
+        renderChart();
+      });
     }
-    window.addEventListener('resize', renderChart);
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(scheduleChart).observe(chartHost);
+    }
+    window.addEventListener('resize', scheduleChart);
 
     if (globalThis.Tweak) {
       const chrome = new Tweak({ container: app, onChange: applyChrome });

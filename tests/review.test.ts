@@ -1,5 +1,5 @@
 /** Host review loop: the store, the session command and the agent tool. */
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -7,6 +7,7 @@ import {
   ReviewStore,
   registerReviewCommand,
   registerReviewTool,
+  reviewMirrorPath,
 } from '../src/host/review.ts'
 import type {
   ReviewCommandRegistry,
@@ -76,6 +77,37 @@ describe('ReviewStore', () => {
     expect(state.agentNotes[0]?.text).toBe('I fixed the button and the spacing.')
     expect(state.comments.find((entry) => entry.id === 'c1')?.resolved).toBe(true)
     expect(state.comments.find((entry) => entry.id === 'c2')?.resolved).toBeFalsy()
+  })
+
+  it('mirrors the design review state next to the design', () => {
+    const design = join(dir, 'workspace', 'designs', 'aurora-dashboard.design.html')
+    store.sync(design, revision, [comment('c1')])
+    store.note(design, revision, 'v2 ready')
+    const mirror = reviewMirrorPath(design)
+    expect(existsSync(mirror)).toBe(true)
+    const parsed = JSON.parse(readFileSync(mirror, 'utf8')) as {
+      v: number
+      designPath: string
+      states: Record<string, ReviewState>
+      versions: unknown[]
+    }
+    expect(parsed.v).toBe(1)
+    expect(parsed.designPath).toBe(design)
+    expect(parsed.states[revision]?.comments[0]?.id).toBe('c1')
+    expect(parsed.states[revision]?.agentNotes[0]?.text).toBe('v2 ready')
+  })
+
+  it('can disable mirroring with DSH_DESIGN_PREVIEW_MIRROR=0', () => {
+    const design = join(dir, 'workspace', 'designs', 'off.design.html')
+    const previous = process.env.DSH_DESIGN_PREVIEW_MIRROR
+    process.env.DSH_DESIGN_PREVIEW_MIRROR = '0'
+    try {
+      store.sync(design, revision, [comment('c1')])
+      expect(existsSync(reviewMirrorPath(design))).toBe(false)
+    } finally {
+      if (previous === undefined) delete process.env.DSH_DESIGN_PREVIEW_MIRROR
+      else process.env.DSH_DESIGN_PREVIEW_MIRROR = previous
+    }
   })
 
   it('persists across a new store instance', () => {

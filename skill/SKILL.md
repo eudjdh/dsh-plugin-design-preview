@@ -1,11 +1,11 @@
 ---
 name: dsh-design-mockup
-description: Author self-contained HTML design mockups (with variant carousels and live design controls) and show them inline in the chat via a design-preview fence, or in the DSH Design Preview tab.
+description: Author self-contained HTML design mockups (with variant carousels, multi-screen click-through prototypes, design tokens, component states and live design controls) and show them inline in the chat via a design-preview fence, or in the DSH Design Preview tab.
 ---
 
 # Design mockups for DSH Design Preview
 
-Use this skill when the user asks for a UI mockup, a design draft, a landing-page concept, a component exploration, or several design variants to compare. The result is one self-contained HTML file that opens in DSH's right-side Design Preview tab with device frames, annotation, and optional live controls.
+Use this skill when the user asks for a UI mockup, a design draft, a landing-page concept, a component exploration, a multi-screen flow, or several design variants to compare. The result is one self-contained HTML file that opens in DSH's right-side Design Preview tab with device frames, annotation, optional live controls, screen navigation, prototype links, design tokens and component states.
 
 Do not use it for production UI code, for pages that need a build step, or for previewing a running dev server.
 
@@ -40,6 +40,7 @@ Do not use it for production UI code, for pages that need a build step, or for p
   still need a browser check.
 - Design for the DSH preview's device presets: 390×844 (mobile), 768×1024 (tablet), 1280×800 (desktop). Avoid horizontal overflow at 390 px.
 - Keep the page background intentional; the preview frames the document with a neutral canvas.
+- When the design is a multi-screen flow, declare screens and prototype links (see below); otherwise keep one screen. States and tokens are optional but expected for a design-system or component exploration.
 
 ## Themes
 
@@ -77,6 +78,172 @@ Rules:
 - Make variants differ in layout and interaction, not only in color. Use stable names (`Compact`, `Editorial`), never numeric prefixes.
 - Give every variant the same stage height so switching does not move the controls.
 - Optional `data-previous-label` and `data-next-label` on the root localize the buttons.
+
+## Screens and artboards
+
+When the mockup has more than one page (for example dashboard → orders →
+analytics), declare each page as a screen instead of creating several files.
+The preview adds a screen navigator and keeps rails/headers that live outside
+the screens visible across pages.
+
+```html
+<div id="app" data-dp-screens="switch">
+  <aside class="rail">…</aside>
+  <main data-dp-screen="dashboard" data-dp-screen-label="Overview" data-dp-screen-active="true">
+    <!-- default screen; visible in a plain browser -->
+  </main>
+  <main data-dp-screen="orders" data-dp-screen-label="Orders" hidden>
+    <!-- hidden in markup so a plain browser also starts on the default screen -->
+  </main>
+  <main data-dp-screen="analytics" data-dp-screen-label="Analytics" hidden>…</main>
+</div>
+```
+
+Rules:
+
+- One element per screen with a unique short `data-dp-screen="<id>"`; give a
+  human label with `data-dp-screen-label` (or `aria-label` / a heading).
+  `data-dp-screen-active="true"` marks the default screen; mark the other
+  screens `hidden` in the markup so the file still works without the preview.
+- Put `data-dp-screens="switch"` on the common root for the default one-screen-
+  at-a-time behavior, or `data-dp-screens="scroll"` for a stacked artboard
+  canvas where the active screen is scrolled into view. The preview manages the
+  `hidden` attribute and `data-dp-screen-active` on each screen.
+- Keep shared chrome (sidebar, top bar, dialogs) outside the screen elements;
+  keep per-page content inside them.
+- Listen for the preview's `dsh-design-screen` window event (`detail.screen`)
+  to update your own nav highlight, breadcrumb and page title. You can also
+  request a screen from your code by dispatching `dsh-design-screen-request`
+  (`detail: "orders"` or `{ screen: "orders" }`; `{ action: "back" }` goes back).
+- Screens work with the device presets, light/dark theme, Tweak controls,
+  carousel variants and review comments. A screen declared inside a
+  `[data-variant]` block switches the carousel to that variant when shown.
+
+## Click-through prototypes
+
+Make the flow clickable so a reviewer can walk through it:
+
+```html
+<button type="button" data-dp-goto="orders">Open orders</button>
+<a href="#analytics" data-dp-goto="analytics">View analytics</a>
+```
+
+- Any element with `data-dp-goto="<screenId>"` navigates on click, and so does
+  `a[href="#<screenId>"]` when the hash names a declared screen. Use
+  `data-dp-goto="__back"` on an in-page back button.
+- Navigation only happens in Interaction/Browse mode. In Review/annotate mode
+  the click is consumed by the annotation tool, so clicking a prototype link
+  pins that link as a comment instead of navigating.
+- The preview pushes prototype history on each hop; its back button returns to
+  the previous screen. The design's own click listeners keep running, so nav
+  highlight, dialogs and other local actions are not broken.
+- In a plain browser the preview is absent, so handle the navigation yourself
+  and keep it in sync with the preview event:
+
+  ```html
+  <script>
+    const screens = Array.from(document.querySelectorAll('[data-dp-screen]'));
+    function showScreen(id) {
+      const target = screens.find((el) => el.dataset.dpScreen === id);
+      if (!target) return false;
+      for (const el of screens) {
+        el.hidden = el !== target;
+        el.setAttribute('data-dp-screen-active', String(el === target));
+      }
+      /* update nav highlight / breadcrumb here */
+      return true;
+    }
+    for (const trigger of document.querySelectorAll('[data-dp-goto]')) {
+      trigger.addEventListener('click', (event) => {
+        if (trigger.dataset.dpGoto === '__back') return;
+        event.preventDefault();
+        showScreen(trigger.dataset.dpGoto);
+      });
+    }
+    window.addEventListener('dsh-design-screen', (event) => showScreen(event.detail.screen));
+  </script>
+  ```
+
+## Component states
+
+Declare the states the design can render on its root, and the preview supplies
+a compact state selector that toggles `data-dp-state` on that element:
+
+```html
+<div id="app" data-dp-states="default,loading,empty,error">
+  <div class="banner" id="banner" hidden></div>
+  <table><tbody id="orders"></tbody></table>
+</div>
+```
+
+```css
+#app[data-dp-state="loading"] #banner { display: flex; }
+#app[data-dp-state="empty"] #banner::after { content: "No orders yet"; }
+```
+
+```js
+const app = document.getElementById('app');
+window.addEventListener('dsh-design-state', () => render(app.dataset.dpState));
+```
+
+- The attribute lives on the same element that declares `data-dp-states`;
+  `default` (or the first listed state, or an authored `data-dp-state`) is the
+  initial value. Style each state from `#app[data-dp-state="…"]`.
+- Render real, deterministic state content: a loading skeleton/spinner, an
+  empty message and an error message with a working retry. The retry can ask
+  the preview to return to `default` by dispatching `dsh-design-state-request`
+  (`detail: "default"` or `{ state: "default" }`), falling back to setting
+  `data-dp-state` yourself in a plain browser.
+- States are global to the design and persist while moving between screens;
+  combine them with screens if a state should apply to a particular page.
+- States are not a substitute for responsive design: still verify 390 × 844,
+  768 × 1024 and 1280 × 800 with the device presets and visual QA.
+
+## Design tokens and the design system
+
+Expose the design-system values as CSS custom properties named
+`--dp-token-<id>` on `:root`. The preview lists them in its Design Tokens panel
+where they can be inspected, edited live, exported and re-imported as JSON.
+
+```css
+:root {
+  --dp-token-color-surface: light-dark(#ffffff, #141821);
+  --dp-token-color-ok: light-dark(#096b4b, #4bd6a4);
+  --dp-token-radius-control: 10px;
+  --dp-token-space-gutter: 22px;
+  --dp-token-font-sans: -apple-system, "Segoe UI", "PingFang SC", sans-serif;
+  --dp-token-shadow-card: 0 24px 50px -34px rgba(15, 20, 35, 0.5);
+}
+.card {
+  background: var(--dp-token-color-surface, #ffffff);
+  border-radius: var(--dp-token-radius-control, 10px);
+  box-shadow: var(--dp-token-shadow-card, 0 24px 50px -34px rgba(15, 20, 35, 0.5));
+}
+```
+
+- Always keep a literal fallback in every `var(--dp-token-…, fallback)` so the
+  file renders correctly in a plain browser and before the preview connects.
+- Name tokens by role with a group prefix: `color-*`, `radius-*`, `space-*`,
+  `font-*`, `shadow-*`, `motion-*`. The prefix drives the design-system view's
+  grouping and default kind (swatch vs value), and the suffix becomes the label.
+- Alternatively declare extra tokens in `data-dp-tokens` on the root, either as
+  JSON (`data-dp-tokens='{"color-chart":"#16b8a6","motion-fast":"0.15s"}'`) or
+  as `key=value; key2: value2` pairs. Keys normalize to `--dp-token-<kebab>`
+  and are mirrored onto `:root` by the preview; prefer `:root` CSS for tokens
+  that must paint before the preview connects.
+- Token values are single CSS values: no `;`, `{`, `}` or newlines.
+- Live `Tweak` controls also appear read-only in the Design Tokens panel under
+  "Tweak values"; they are exported by the Tweak studio, not the tokens JSON.
+- Tokens JSON is `{"v":1,"tokens":{"--dp-token-color-ok":"#096b4b"}}`. A token
+  import also accepts a bare token map, `{tokens:[{id,value}]}` and a shared
+  settings object that carries `tokens`/`tweaks`/`screen`/`state`; a `tweaks`
+  block is applied together with the Tweak studio's JSON import.
+- An import/override sets the custom property on `:root`; resetting restores
+  the authored values. The preview also dispatches `dsh-design-tokens` on
+  `window` when tokens change, if the design needs to react in JS.
+- Use tokens for shared design-system decisions (surfaces, semantic colors,
+  radii, spacing, elevation, type) and `Tweak` for values a reviewer should
+  play with per component. Avoid binding the same visual property to both.
 
 ## Design controls
 
@@ -125,6 +292,11 @@ Optional, for artifacts that already target Codex's widget host:
 - `window.openai.theme` / `visualizationTheme`: `"light"` or `"dark"`.
 - `window.openai.widgetState` and `setWidgetState(next)`: small per-preview state for user-selected filters, tabs or other local view settings. Keep it under 16 KiB. Read the initial state and apply incoming `openai:set_globals` events that include `detail.globals.widgetState` so locating a comment can restore that view. Publish changes from user actions and render restored state in the event handler.
 - `window.openai.sendFollowUpMessage({ prompt })`: asks the preview to put a message into the chat composer. Use it only from a deliberate user gesture.
+- `dsh-design-screen`, `dsh-design-screen-request`, `dsh-design-state`,
+  `dsh-design-state-request`, `dsh-design-tokens`: design-depth events and
+  requests described above. They are plain `CustomEvent`s on `window` (state
+  switches bubble from the state root), so guard for their absence in a plain
+  browser.
 
 ## Show it in the reply
 
@@ -161,8 +333,8 @@ host tools. Do not ask the user to copy-paste feedback; read it.
 workspace path (for example `designs/aurora-dashboard.design.html`).
 
 - `read`: open comments, threads, resolutions, agent notes and versions; each
-  comment carries its element/viewport/theme/variant/Tweak snapshot and any
-  drawn shapes.
+  comment carries its element, viewport, theme, variant, Tweak, screen and
+  state snapshot plus any drawn shapes.
 - `wait`: block until the user sends new feedback (`timeoutMs`, default 120 s).
   The result says whether the user is viewing or still drafting. If nobody is
   looking, ask in the chat instead of waiting forever.
@@ -194,6 +366,11 @@ tool reports it cannot render.
 - [ ] Renders at 390 px without horizontal scrolling.
 - [ ] Dark and light both readable (`light-dark()` or `[data-dsh-theme]`).
 - [ ] Variants (if any) use `data-variant`, first visible, others `hidden`.
+- [ ] Screens (if any) use `data-dp-screen` + labels; default screen is visible in markup and `data-dp-screens` layout is set (`switch` or `scroll`); rail/nav/breadcrumb stay in sync via `dsh-design-screen`.
+- [ ] Prototype links use `data-dp-goto` or `a[href="#screen"]`; `__back` works if present; clicking a link in Review mode pins it instead of navigating; the flow works without the preview too.
+- [ ] Component states (`data-dp-states`) implement every listed state with deterministic copy (loading/empty/error with retry); `data-dp-state` is styled on the state root; retry returns to `default`.
+- [ ] Design tokens use `--dp-token-*` (with literal fallbacks) or `data-dp-tokens`; the tokens panel shows grouped swatches/values, exports/imports JSON, and reset restores authored values.
+- [ ] Screens, states and tokens survive device presets, light/dark, carousel variants and Tweak changes; comments record the active screen/state and locate restores them.
 - [ ] Primary interactions (tabs, filters, toggles) work in browse mode; no dead primary controls.
 - [ ] Inline scripts are defensive; the Tweak `onChange` does not throw.
 - [ ] Tweak use is guarded by `if (globalThis.Tweak)`.
