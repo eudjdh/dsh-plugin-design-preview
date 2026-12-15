@@ -1,15 +1,19 @@
 /** Turn comments and control values into a compact instruction for the model. */
 import type { Translate } from './platform.ts'
 import type { CapturedControl, ColorScheme, CommentView, DesignComment, TweakGroup, VariantState } from '../shared/types.ts'
+import type { ReviewComment } from '../shared/review.ts'
+import { describeShapeGeometry, shapeKindKey } from './annotation.ts'
 
 export interface FeedbackInput {
   readonly t: Translate
   readonly path: string
+  /** Content revision tag, when known; lets the agent match the review version. */
+  readonly revision?: string
   readonly viewport: string
   readonly scheme: ColorScheme
   readonly variant: VariantState | null
   readonly tweaks: readonly TweakGroup[]
-  readonly comments: readonly DesignComment[]
+  readonly comments: readonly (DesignComment | ReviewComment)[]
   /** Comment id to selector-resolution result; false means the element is gone. */
   readonly resolution: Readonly<Record<string, boolean>>
 }
@@ -49,6 +53,9 @@ export function buildFeedback(input: FeedbackInput): string {
   const header =
     comments.length === 1 ? t('feedback.headerOne') : t('feedback.headerMany', { count: comments.length })
   const lines: string[] = [header, '', `${t('feedback.file')}: \`${path}\``]
+  if (input.revision !== undefined && input.revision.length > 0) {
+    lines.push(`${t('feedback.revision')}: ${input.revision}`)
+  }
   if (comments.some((comment) => comment.view === undefined)) {
     lines.push(`${t('feedback.viewport')}: ${viewport}, ${t('feedback.theme')}: ${scheme}`)
     if (variant && variant.count > 1) lines.push(`${t('feedback.variant')}: ${variant.name}`)
@@ -89,6 +96,25 @@ export function buildFeedback(input: FeedbackInput): string {
       lines.push(`   - ${t('feedback.capturedControls')}: ${settings}`)
     }
     lines.push(`   - ${t('feedback.comment')}: ${comment.note.trim().length > 0 ? comment.note.trim() : t('feedback.noNote')}`)
+    const review = comment as ReviewComment
+    if (review.resolved === true) {
+      const who = review.resolvedBy === 'agent' ? t('thread.agent') : t('thread.user')
+      const note = review.resolvedNote ? ` — ${t('resolve.note', { note: review.resolvedNote })}` : ''
+      lines.push(`   - ${t('feedback.status')}: ${t('resolve.resolvedBy', { who })}${note}`)
+    }
+    if (review.shapes !== undefined && review.shapes.length > 0) {
+      const described = review.shapes
+        .map((shape) => `${t(shapeKindKey(shape.kind))} ${describeShapeGeometry(shape)}`)
+        .join('; ')
+      lines.push(`   - ${t('feedback.shapes')}: ${described}`)
+    }
+    if (review.thread !== undefined && review.thread.length > 0) {
+      lines.push(`   - ${t('feedback.replies')}:`)
+      for (const reply of review.thread) {
+        const author = reply.author === 'agent' ? t('thread.agent') : t('thread.user')
+        lines.push(`     - ${author}: ${reply.text}`)
+      }
+    }
     const styles = Object.entries(comment.snapshot.styles)
       .slice(0, 6)
       .map(([key, value]) => `${key}=${value}`)

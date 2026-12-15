@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-design-preview",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Design mockup preview for DSH: device frames, annotations, and Codex-compatible design controls",
   "license": "MIT",
   "private": true,
@@ -69,7 +69,6 @@
     "@types/react-dom": "~19.3",
     "esbuild": "^0.25.5",
     "jsdom": "^26.1.0",
-    "playwright-core": "1.64.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^5.8.3",
@@ -77,5 +76,8 @@
   },
   "overrides": {
     "rollup": "4.69.0"
+  },
+  "dependencies": {
+    "playwright-core": "1.64.1"
   }
 }

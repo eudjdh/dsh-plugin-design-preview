@@ -18,6 +18,21 @@ export type IconName =
   | 'desktop'
   | 'warning'
   | 'check'
+  | 'box'
+  | 'arrow'
+  | 'freehand'
+  | 'camera'
+  | 'undo'
+  | 'history'
+  | 'note'
+  | 'reply'
+  | 'reopen'
+  | 'image'
+  | 'sync'
+  | 'offline'
+  | 'download'
+  | 'copy'
+  | 'cursor'
 
 const PATHS: Record<IconName, ReactElement> = {
   annotate: (
@@ -96,6 +111,96 @@ const PATHS: Record<IconName, ReactElement> = {
     </>
   ),
   check: <path d="M4 10.5 8 14.5 16.5 5.5" />,
+  box: (
+    <>
+      <rect x="3.5" y="5" width="13" height="10" rx="1.5" strokeDasharray="3 2.2" />
+      <path d="M3.5 8.5V5H7M13 5h3.5v3.5M16.5 11.5V15H13M7 15H3.5v-3.5" />
+    </>
+  ),
+  arrow: (
+    <>
+      <path d="M4 16 16 4" />
+      <path d="M11 4h5v5" />
+    </>
+  ),
+  freehand: (
+    <>
+      <path d="M3.5 14.5c2-6 4.3-9.2 5.8-6.4 1.4 2.6 1.7 5.2 3.6 3.1 1.5-1.7 2.2-3.8 2.6-5.2" />
+      <circle cx="15.8" cy="5.2" r="0.9" fill="currentColor" stroke="none" />
+    </>
+  ),
+  camera: (
+    <>
+      <path d="M3 7.5h3l1.2-2h5.6L14 7.5h3v8H3v-8Z" />
+      <circle cx="10" cy="11.2" r="2.4" />
+    </>
+  ),
+  undo: (
+    <>
+      <path d="M7 5.5 3.5 9 7 12.5" />
+      <path d="M4 9h8a3.8 3.8 0 0 1 0 7.6H8.5" />
+    </>
+  ),
+  history: (
+    <>
+      <path d="M3.6 10a6.5 6.5 0 1 0 2-4.6" />
+      <path d="M3.6 4.4v4h4" />
+      <path d="M10 6.6V10l2.6 1.6" />
+    </>
+  ),
+  note: (
+    <>
+      <path d="M4 4h12v8l-4 4H4V4Z" />
+      <path d="M12 16v-4h4" />
+      <path d="M7.2 7.6h5.6M7.2 10.2h3.4" />
+    </>
+  ),
+  reply: (
+    <>
+      <path d="M9 5 4 9.5 9 14" />
+      <path d="M4.5 9.5H12a4 4 0 0 1 4 4V16" />
+    </>
+  ),
+  reopen: (
+    <>
+      <path d="M4.5 10a5.5 5.5 0 1 1 1.7 4" />
+      <path d="M4.5 5.8V10H8.7" />
+    </>
+  ),
+  image: (
+    <>
+      <rect x="3" y="4.5" width="14" height="11" rx="1.6" />
+      <circle cx="7.2" cy="8.2" r="1.3" />
+      <path d="m4 14 4.2-4 2.8 2.5 2-1.8 3 3.3" />
+    </>
+  ),
+  sync: (
+    <>
+      <path d="M4 7.5A6.5 6.5 0 0 1 16 6" />
+      <path d="M16 3.4V6h-2.6" />
+      <path d="M16 12.5A6.5 6.5 0 0 1 4 14" />
+      <path d="M4 16.6V14h2.6" />
+    </>
+  ),
+  offline: (
+    <>
+      <path d="M6 14.5h8a3 3 0 0 0 .8-5.9A4.5 4.5 0 0 0 6.2 7.5 3.5 3.5 0 0 0 6 14.5Z" />
+      <path d="M4 4l12 12" />
+    </>
+  ),
+  download: (
+    <>
+      <path d="M10 3.5v9M6 9l4 4 4-4" />
+      <path d="M4 15.5h12" />
+    </>
+  ),
+  copy: (
+    <>
+      <rect x="7" y="7" width="9" height="9" rx="1.5" />
+      <path d="M13 7V5.5A1.5 1.5 0 0 0 11.5 4h-6A1.5 1.5 0 0 0 4 5.5v6A1.5 1.5 0 0 0 5.5 13H7" />
+    </>
+  ),
+  cursor: <path d="M5 3.5 15.5 9l-4.4 1.4L9 15.5 5 3.5Z" />,
 }
 
 /**

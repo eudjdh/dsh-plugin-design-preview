@@ -23,6 +23,7 @@ export const inject = [
   'resources',
   'remote',
   'remote.workspaceFiles',
+  'remote.commands',
   'configForms',
   'theme',
 ]

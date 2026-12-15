@@ -10,6 +10,7 @@ import { COMMENT_STORAGE_PREFIX, MAX_COMMENTS } from '../shared/constants.ts'
 import { DEVICE_PRESETS } from '../shared/types.ts'
 import type { CommentView, DesignComment } from '../shared/types.ts'
 import { isCommentInteraction, isSnapshot } from '../shared/protocol.ts'
+import { sanitizeCommentExtras } from './review-model.ts'
 
 interface Entry {
   comments: readonly DesignComment[]
@@ -61,19 +62,25 @@ function parseJson(raw: string | null): unknown {
   }
 }
 
-/** Combine the previous list format, persisted edits and in-memory fallbacks. */
-export function loadComments(
+/**
+ * Combine the previous list format, persisted edits and in-memory fallbacks.
+ *
+ * Review extensions (threads, resolutions, shapes, evidence geometry) live on
+ * the same objects; invalid extras are stripped while the base comment and its
+ * note survive. Plain 0.4.0 comments load unchanged.
+ */
+export function loadComments<C extends DesignComment = DesignComment>(
   key: string,
   unsaved: ReadonlyMap<string, DesignComment | null> = new Map(),
   previous: readonly DesignComment[] = [],
-): DesignComment[] {
+): C[] {
   const byId = new Map<string, DesignComment>()
   try {
     const storage = window.localStorage
     const baseline = parseJson(storage.getItem(`${COMMENT_STORAGE_PREFIX}${key}`)) as { comments?: unknown } | null
     if (Array.isArray(baseline?.comments)) {
-      for (const comment of baseline.comments.filter(isComment).slice(0, MAX_COMMENTS)) {
-        byId.set(comment.id, comment)
+      for (const raw of baseline.comments.filter(isComment).slice(0, MAX_COMMENTS)) {
+        byId.set(raw.id, sanitizeCommentExtras(raw))
       }
     }
     const prefix = itemPrefix(key)
@@ -88,7 +95,7 @@ export function loadComments(
       }
       const value = parseJson(storage.getItem(item))
       if (value === null) byId.delete(id)
-      if (isComment(value) && value.id === id) byId.set(id, value)
+      if (isComment(value) && value.id === id) byId.set(id, sanitizeCommentExtras(value))
     }
   } catch {
     // Keep the last readable list if access to browser storage is revoked.
@@ -101,7 +108,7 @@ export function loadComments(
   }
   return [...byId.values()]
     .sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id))
-    .slice(-MAX_COMMENTS)
+    .slice(-MAX_COMMENTS) as C[]
 }
 
 function entryOf(key: string): Entry {
@@ -118,8 +125,8 @@ function notify(entry: Entry): void {
 }
 
 /** Current comments for a key; the reference is stable until the next change. */
-export function commentsSnapshot(key: string): readonly DesignComment[] {
-  return entryOf(key).comments
+export function commentsSnapshot<C extends DesignComment = DesignComment>(key: string): readonly C[] {
+  return entryOf(key).comments as readonly C[]
 }
 
 export function hasUnsavedComments(key: string): boolean {
@@ -127,12 +134,12 @@ export function hasUnsavedComments(key: string): boolean {
 }
 
 /** Copy archived comments without replacing edits or evicting current comments. */
-export function mergeArchivedComments(
-  current: readonly DesignComment[],
-  archived: readonly DesignComment[],
-): readonly DesignComment[] {
+export function mergeArchivedComments<C extends DesignComment = DesignComment>(
+  current: readonly C[],
+  archived: readonly C[],
+): readonly C[] {
   if (archived.length === 0 || current.length >= MAX_COMMENTS) return current
-  const merged = [...current]
+  const merged: C[] = [...current]
   const ids = new Set(current.map((comment) => comment.id))
   for (const comment of archived) {
     if (merged.length >= MAX_COMMENTS) break
@@ -151,13 +158,14 @@ export function subscribeComments(key: string, listener: () => void): () => void
 }
 
 /** Persist only the IDs changed by the caller's update. */
-export function setCommentsStore(
+export function setCommentsStore<C extends DesignComment = DesignComment>(
   key: string,
-  action: readonly DesignComment[] | ((previous: readonly DesignComment[]) => readonly DesignComment[]),
+  action: readonly C[] | ((previous: readonly C[]) => readonly C[]),
 ): void {
   const entry = entryOf(key)
   const previous = new Map(entry.comments.map((comment) => [comment.id, comment]))
-  const next = (typeof action === 'function' ? action(entry.comments) : action).slice(-MAX_COMMENTS)
+  const current = entry.comments as readonly C[]
+  const next = (typeof action === 'function' ? action(current) : action).slice(-MAX_COMMENTS) as readonly DesignComment[]
   const changes = new Map<string, DesignComment | null>()
   for (const comment of next) {
     if (comment !== previous.get(comment.id)) changes.set(comment.id, comment)

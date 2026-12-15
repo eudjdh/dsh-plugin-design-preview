@@ -1,5 +1,93 @@
 # Changelog
 
+## 0.5.0 — 2026-12-15
+
+The P0/P1 review-loop iteration, built on the 0.4.0 + DSH 0.3.0-rc.2 baseline.
+
+### Host review loop
+
+- Persistent review store at `$DSH_HOME/cache/design-preview/reviews.json`,
+  keyed by design path and content revision, with atomic writes and a per-design
+  version ledger (newest 40). It survives a browser refresh and a Host restart.
+- One shared operation set with two callers: the browser-callable
+  `design-preview` session command (via `ctx.remote.commands.execute`) and the
+  agent-callable `design_preview` tool (`read`, `wait`, `resolve`, `reply`,
+  `note`, `versions`). Both write the same store.
+- Threaded replies with author, resolve/reopen with a note, agent notes that can
+  resolve the comments they address, presence counts, `listening`, and the
+  `wait` long poll woken by the user's next feedback (a comment, reply, resolve
+  or note).
+- Workspace-relative and absolute design paths resolve to one store key, and an
+  omitted/`"current"` revision resolves to the latest real revision instead of
+  creating a placeholder state.
+- The embedded `dsh-design-mockup` skill now teaches the review loop
+  (`design_preview`) and visual QA (`design_preview_qa`) workflow.
+
+### Client review UI
+
+- Review-first surface: compact header (title, version chip, device · theme,
+  review state, sync state, latest agent note), Review vs Interaction modes, a
+  floating annotation dock (Point at element, Box, Arrow, Freehand,
+  Screenshot / annotated image, undo), keyboard shortcuts, and a bottom sheet on
+  narrow panes.
+- Comments: user/agent reply threads, resolve/reopen with a note, All/Open/
+  Resolved filters, drafts with **Add** / **Discard** separate from **Send
+  feedback**, evidence thumbnails and an annotated SVG/PNG/copy dialog, and an
+  attachment chip for host-supplied images. The 0.4.0 locate, reselect,
+  archived-comment import, storage-recovery and Markdown export flows remain.
+- Agent-notes surface with revision/latest/resolved context; versions surface
+  with the revision list, read-only detail, diff groups (added, removed,
+  resolved, reopened, replied, edited, notes), reopen-in-version, restore of
+  open comments into the current revision, and a read-only current view.
+- Browser ↔ host sync through the `design-preview` command: reads on open and
+  focus, debounced pushes for local edits, awaited reply/resolve actions,
+  polling only while a review surface, draft, agent-waiting state or the 90s
+  post-Send watch is active, and a local-only fallback with retry when the host
+  command is unavailable.
+- Existing 0.4.0 first-class selectors/classes and the inline card/sidebar
+  comment sharing are preserved.
+
+### Visual QA tool
+
+- `design_preview_qa({ path, viewport, theme, fullPage })` renders a design in
+  headless Chromium via `playwright-core` at desktop 1280×800, tablet 768×1024
+  or mobile 390×844, in light or dark scheme, viewport or full page.
+- Structural checks: console errors, uncaught page errors, broken/failed
+  subresources, image load failures, horizontal overflow at the requested width
+  with offending elements, and load timeout; returned as raw lists plus counts
+  and an overall `ok`.
+- Output renders a text report followed by a PNG `ImageBlock` attached through
+  DSH's `attachments` service; when attachments are unavailable the checks still
+  return and the PNG is saved under `$DSH_HOME/cache/design-preview/qa`.
+  `DSH_DESIGN_PREVIEW_CHROMIUM` selects an explicit Chromium executable.
+
+### Verification and demo
+
+- Unit suite: 220 tests covering the host store/command/tool (18), the review
+  UI/sync/annotations/evidence/versions (69), the QA renderer/tool (55), and the
+  existing 0.4.0 suites. The DSH 0.3.0-rc.2 compat check passes on the final
+  tree: type check ok, 220/220 tests, `check-dsh: DSH 0.3.0-rc.2 is compatible`.
+- The e2e keeps the 0.4.0 flow on DSH 0.3.0-rc.2 and adds the review loop:
+  review-first UI, box/arrow/freehand drafts vs Send feedback, threads, user and
+  agent resolve/reopen, agent notes, `wait`/listening woken by a user reply,
+  real second revision, version list/diff/reopen/restore, host store checks, and
+  the `design_preview_qa` clean and failing runs with image attachments. Agent
+  tools are executed through a test-only `e2e-tool` session command inserted by
+  a `--patch` overlay in the throwaway profile, so no model call is needed.
+- The e2e imports a generated second chat export (built in-memory as a
+  store-only ZIP; no checked-in fixture change) whose assistant reply shows the
+  review fixture, opens that card in the sidebar, and runs the tools/QA commands
+  from that real chat session.
+- DSH 0.3 UI adaptations in the e2e: dismiss the chat-import result ("Done"
+  before the imported session is listed), dismiss the composer agent-preset
+  notice before typing slash commands, tolerate the `command/run` +
+  `command/done` rows that UI review sync and probe commands add to the chat,
+  and reload the app once when DSH hasn't refreshed the session list after an
+  import.
+- The Aurora demo remains usable and passes the QA checks at desktop 1280×800.
+- Final run: `node scripts/e2e.mjs --port 3138` — 97 checks, 0 failures, all
+  passed on DSH 0.3.0-rc.2 with the final `lib/`.
+
 ## 0.4.0 — 2026-12-15
 
 - DSH 0.3 support: `engines.dsh` is now `^0.3.0-rc.2`; the devDependencies track

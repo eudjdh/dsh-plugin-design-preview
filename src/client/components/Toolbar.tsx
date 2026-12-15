@@ -1,4 +1,11 @@
-/** Floating design toolbar: device, zoom, annotation, panels and send. */
+/**
+ * Compact preview toolbar: device frame, zoom, variant, design controls
+ * (demoted to a secondary icon), reload and language.
+ *
+ * The annotation/comment/tweak buttons now live in the review-first header; the
+ * toolbar keeps the 0.4.0 button labels (`手机`, `平板`, `桌面`, `铺满`,
+ * `重新加载`, `设计控件`, `语言`) and the `.dp-toolbar` class.
+ */
 import type { ReactElement } from 'react'
 import type { Translate } from '../platform.ts'
 import type { DeviceId, Language, VariantState } from '../../shared/types.ts'
@@ -32,12 +39,6 @@ export interface ToolbarProps {
   readonly zoom: number
   readonly onFit: () => void
   readonly onZoom: (next: number) => void
-  readonly annotate: boolean
-  readonly canAnnotate: boolean
-  readonly onAnnotate: () => void
-  readonly commentCount: number
-  readonly commentsOpen: boolean
-  readonly onToggleComments: () => void
   readonly tweakCount: number
   readonly tweaksOpen: boolean
   readonly onToggleTweaks: () => void
@@ -48,7 +49,7 @@ export interface ToolbarProps {
 }
 
 /**
- * Render the toolbar.
+ * Render the compact preview toolbar.
  * @param props - current view state and callbacks.
  * @returns the toolbar element.
  */
@@ -56,7 +57,7 @@ export function Toolbar(props: ToolbarProps): ReactElement {
   const { t } = props
   const fixed = props.fixed
   return (
-    <div className="dp-toolbar" role="toolbar" aria-label={t('tab.title')}>
+    <div className="dp-toolbar" role="toolbar" aria-label={t('tab.title')} data-dp-toolbar="">
       <div className="dp-seg" role="group" aria-label={t('device.label')}>
         {DEVICE_PRESETS.map((preset) => (
           <button
@@ -113,47 +114,27 @@ export function Toolbar(props: ToolbarProps): ReactElement {
         </span>
       ) : null}
 
-      <button
-        type="button"
-        className={props.annotate ? 'dp-annotate-active' : 'dp-icon-btn'}
-        title={props.annotate ? t('annotate.off') : t('annotate.on')}
-        aria-label={props.annotate ? t('annotate.off') : t('annotate.on')}
-        aria-pressed={props.annotate}
-        disabled={!props.canAnnotate && !props.annotate}
-        onClick={props.onAnnotate}
-      >
-        <Icon name="annotate" />
-        {props.annotate ? <span>{t('annotate.off')}</span> : null}
-      </button>
-
-      <button
-        type="button"
-        className="dp-icon-btn dp-badge-btn"
-        title={t('comments.title')}
-        aria-label={t('comments.title')}
-        aria-expanded={props.commentsOpen}
-        onClick={props.onToggleComments}
-      >
-        <Icon name="comment" />
-        {props.commentCount > 0 ? <span className="dp-badge">{props.commentCount}</span> : null}
-      </button>
-
       {props.tweakCount > 0 ? (
-        <button
-          type="button"
-          className="dp-icon-btn"
-          title={t('tweaks.title')}
-          aria-label={t('tweaks.title')}
-          aria-expanded={props.tweaksOpen}
-          onClick={props.onToggleTweaks}
-        >
-          <Icon name="sliders" />
-        </button>
+        <>
+          <span className="dp-toolbar-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className="dp-icon-btn dp-tweaks-btn"
+            data-dp-action="tweaks"
+            title={t('tweaks.title')}
+            aria-label={t('tweaks.title')}
+            aria-expanded={props.tweaksOpen}
+            onClick={props.onToggleTweaks}
+          >
+            <Icon name="sliders" />
+          </button>
+        </>
       ) : null}
 
       <button
         type="button"
         className="dp-icon-btn"
+        data-dp-action="reload"
         title={t('status.reload')}
         aria-label={t('status.reload')}
         onClick={props.onReload}

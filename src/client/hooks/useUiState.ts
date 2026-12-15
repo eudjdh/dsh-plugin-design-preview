@@ -8,17 +8,21 @@ import { commentsSnapshot, hasUnsavedComments, setCommentsStore, subscribeCommen
 
 const EMPTY_COMMENTS: readonly DesignComment[] = []
 
-/** Comments for one persistence key, shared by every occurrence and browser tab. */
-export function useComments(key: string): [
-  readonly DesignComment[], Dispatch<SetStateAction<readonly DesignComment[]>>, boolean,
+/**
+ * Comments for one persistence key, shared by every occurrence and browser tab.
+ * The generic parameter lets the review UI keep its `ReviewComment` extensions
+ * on the same local-first store as the 0.4.0 comment list.
+ */
+export function useComments<C extends DesignComment = DesignComment>(key: string): [
+  readonly C[], Dispatch<SetStateAction<readonly C[]>>, boolean,
 ] {
   const subscribe = useCallback((listener: () => void) => subscribeComments(key, listener), [key])
-  const snapshot = useCallback(() => commentsSnapshot(key), [key])
-  const comments = useSyncExternalStore(subscribe, snapshot, () => EMPTY_COMMENTS)
+  const snapshot = useCallback(() => commentsSnapshot<C>(key), [key])
+  const comments = useSyncExternalStore(subscribe, snapshot, () => EMPTY_COMMENTS as readonly C[])
   const pending = useCallback(() => hasUnsavedComments(key), [key])
   const unsaved = useSyncExternalStore(subscribe, pending, () => false)
-  const update = useCallback<Dispatch<SetStateAction<readonly DesignComment[]>>>(
-    (action) => setCommentsStore(key, action),
+  const update = useCallback<Dispatch<SetStateAction<readonly C[]>>>(
+    (action) => setCommentsStore<C>(key, action),
     [key],
   )
   return [comments, update, unsaved]

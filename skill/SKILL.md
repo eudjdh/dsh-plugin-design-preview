@@ -150,6 +150,43 @@ path: design/login.design.html
 
 After writing the file, append the `design-preview` fence above so the design appears in the reply, and tell the user the path. Do not paste the whole HTML into the conversation.
 
+## Review loop
+
+The plugin exposes the user's design review annotations to you through two
+host tools. Do not ask the user to copy-paste feedback; read it.
+
+### `design_preview`
+
+`design_preview({ action, designPath, ... })` — `designPath` is the design's
+workspace path (for example `designs/aurora-dashboard.design.html`).
+
+- `read`: open comments, threads, resolutions, agent notes and versions; each
+  comment carries its element/viewport/theme/variant/Tweak snapshot and any
+  drawn shapes.
+- `wait`: block until the user sends new feedback (`timeoutMs`, default 120 s).
+  The result says whether the user is viewing or still drafting. If nobody is
+  looking, ask in the chat instead of waiting forever.
+- `note`: write the agent's note for this revision (what changed), optionally
+  resolving the addressed `commentIds`. The user sees it in the review panel;
+  use it after every fix.
+- `resolve` / `reply`: resolve or reopen comments (`reopen: true`) or answer a
+  thread (`commentId` + `text`).
+- `versions`: list the revision history.
+
+Workflow: after publishing a design, `read`; while the user reviews, `wait`;
+apply the feedback; edit the file; then `note` with what changed and the
+addressed ids. Never invent comments. Re-read the design after editing to
+confirm the revision.
+
+### `design_preview_qa`
+
+`design_preview_qa({ path, viewport, theme, fullPage })` renders the HTML in
+headless Chromium at desktop/tablet/mobile and light/dark, returns a
+screenshot and checks console errors, uncaught errors, horizontal overflow,
+broken resources and image load failures. Use it before claiming a visual
+fix: build is not verification. A code-only answer is acceptable only when the
+tool reports it cannot render.
+
 ## Checklist before finishing
 
 - [ ] File name ends with `.design.html`.
@@ -162,3 +199,5 @@ After writing the file, append the `design-preview` fence above so the design ap
 - [ ] Tweak use is guarded by `if (globalThis.Tweak)`.
 - [ ] No carousel or control-panel JavaScript.
 - [ ] The reply includes a `design-preview` fence with the file path.
+- [ ] Review loop: `design_preview read` after publishing, `wait` while the user reviews, and `note`/`resolve` after fixes.
+- [ ] Visual QA: `design_preview_qa` at mobile and desktop, light and dark, before claiming a visual fix.

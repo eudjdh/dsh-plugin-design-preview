@@ -1,10 +1,17 @@
 /**
  * The design preview surface shared by the sidebar tab and the inline card.
  *
- * It owns only presentation: the toolbar, the device frame with the sandboxed
- * document, the comment sheet and the design-controls panel. The caller owns the
- * file loader (a resource address for the tab, a fence path for the card) and
- * passes the resulting document, the annotation state and the refresh binding.
+ * Review-first layout: the preview is the hero, the compact header carries
+ * title/version/device/theme/review state/agent note, a floating dock provides
+ * the annotation tools, and comments/versions/agent notes open as surfaces
+ * (bottom sheet on narrow panes, right rail on wide ones). The Tweak panel is
+ * demoted to a secondary toolbar button. The legacy 0.4.0 annotation, locate,
+ * reselect, archive-import, recovery and send/Markdown flows stay available on
+ * the same `.dp-*` classes and labels.
+ *
+ * The surface owns presentation and the local draft; the host review loop is
+ * reached through {@link useReviewSync} (the `design-preview` command), with
+ * the local comment store as the offline fallback.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
@@ -14,32 +21,59 @@ import { mergeArchivedComments, retrySavingComments } from './comments'
 import { buildFeedback } from './feedback'
 import { BRIDGE_CODE } from 'virtual:bridge'
 import { BRIDGE_TIMEOUT_MS, MAX_COMMENTS, WIDGET_STORAGE_PREFIX } from '../shared/constants'
+import { revisionOf } from '../shared/address'
 import { PROTOCOL_VERSION } from '../shared/protocol'
 import type { PinTarget } from '../shared/protocol'
-import type { AnnotateMode, ColorScheme, CommentView, DesignComment, DeviceId, Language, VariantState, WidgetState } from '../shared/types'
+import type { AnnotateMode, ColorScheme, CommentView, DeviceId, Language, VariantState, WidgetState } from '../shared/types'
 import { DEVICE_PRESETS } from '../shared/types'
+import type { ReviewComment, ReviewShape, ReviewState } from '../shared/review'
 import { useBridge } from './hooks/useBridge'
 import type { BridgePick } from './hooks/useBridge'
 import type { DesignDocument } from './hooks/useDesignDocument'
 import { useComments, useColorScheme } from './hooks/useUiState'
+import { useReviewSync } from './hooks/useReviewSync'
 import { setLanguage, useLanguage, useTranslate } from './i18n'
 import type { DesignContext } from './platform'
 import { copyFeedback, prefillMessage } from './prefill'
 import type { PrefillResult } from './prefill'
+import { AgentNotesSurface } from './components/AgentNotesSurface'
+import { AnnotationDock } from './components/AnnotationDock'
+import { AnnotationOverlay } from './components/AnnotationOverlay'
 import { CommentSheet } from './components/CommentSheet'
+import { EvidencePreview, evidenceDocumentFor, renderableImage } from './components/EvidencePreview'
+import type { EvidenceDocument } from './components/EvidencePreview'
 import { Icon } from './components/Icon'
+import { ReviewHeader } from './components/ReviewHeader'
+import type { ReviewPanelKind, ReviewSurface } from './components/ReviewHeader'
 import { Toolbar } from './components/Toolbar'
 import { TweakPopover } from './components/TweakPopover'
+import { VersionsSurface } from './components/VersionsSurface'
+import { MAX_SHAPES, appendShape, sameView } from './annotation'
+import type { DrawTool, ShapeTool, Viewport } from './annotation'
+import { shortcutAction } from './keyboard'
+import {
+  EMPTY_SNAPSHOT,
+  VIEWPORT_SELECTOR,
+  hasEvidence,
+  latestAgentNote,
+  newCommentId,
+  restoreVersionComments,
+  reviewStatusOf,
+} from './review-model'
+import type { EditableReviewComment } from './review-model'
 
-type Panel = 'comments' | 'tweaks' | null
+/** Where the surface is mounted; the card wrapper owns its own height. */
+export type DesignSurfaceSeat = 'tab' | 'card'
 
 interface Toast {
   readonly text: string
   readonly tone: 'info' | 'error'
 }
 
-/** Where the surface is mounted; the card wrapper owns its own height. */
-export type DesignSurfaceSeat = 'tab' | 'card'
+interface DraftState {
+  readonly comment: EditableReviewComment
+  readonly anchor: 'element' | 'viewport'
+}
 
 export interface DesignSurfaceProps {
   /** Client context carrying the conversation and sidebar services. */
@@ -93,9 +127,16 @@ function writeWidgetState(key: string, state: unknown): void {
   }
 }
 
-function newCommentId(): string {
-  return `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`
+function draftMeaningful(draft: DraftState | null): draft is DraftState {
+  return (
+    draft !== null &&
+    (draft.anchor === 'element' ||
+      draft.comment.note.trim().length > 0 ||
+      (draft.comment.shapes?.length ?? 0) > 0)
+  )
 }
+
+const WATCH_MS = 90_000
 
 /**
  * Render the preview surface.
@@ -116,24 +157,93 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
   const scheme = reviewView?.scheme ?? props.scheme ?? hostScheme
   const [locateRequest, setLocateRequest] = useState<{ id: string } | null>(null)
   const [reselect, setReselect] = useState<{ id: string; key: string } | null>(null)
-  const [panel, setPanel] = useState<Panel>(null)
+  const [panel, setPanel] = useState<ReviewPanelKind>(null)
   const [activeComment, setActiveComment] = useState<string | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
   const [sending, setSending] = useState(false)
   const [manualExport, setManualExport] = useState<string | null>(null)
   const [timedOutFrame, setTimedOutFrame] = useState<string | null>(null)
   const [stage, setStage] = useState({ w: 0, h: 0 })
+  const [tool, setTool] = useState<ShapeTool>('point')
+  const [draft, setDraft] = useState<DraftState | null>(null)
+  const [evidenceTarget, setEvidenceTarget] = useState<EditableReviewComment | null>(null)
+  const [viewRevision, setViewRevision] = useState<string | null>(null)
+  const [versionLoadingRevision, setVersionLoadingRevision] = useState<string | null>(null)
+  const [versionError, setVersionError] = useState<string | null>(null)
+  const [seenNoteId, setSeenNoteId] = useState<string | undefined>(undefined)
+  const [watching, setWatching] = useState(false)
   const stageRef = useRef<HTMLDivElement>(null)
   const iframeRef = useRef<HTMLIFrameElement>(null)
+  const watchTimerRef = useRef<number | null>(null)
+  const knownLatestNoteRef = useRef<string | undefined>(undefined)
 
-  const [comments, setComments, unsaved] = useComments(commentKey)
-  const [archivedComments] = useComments(props.legacyCommentKey)
-  const closeComments = () => {
-    setPanel(null)
-    setManualExport(null)
-    setReselect(null)
-    props.onAnnotate(false)
-  }
+  const [comments, setComments, unsaved] = useComments<EditableReviewComment>(commentKey)
+  const [archivedComments] = useComments<EditableReviewComment>(props.legacyCommentKey)
+
+  const revision = document.html === null ? undefined : revisionOf(document.html)
+  const reviewPath = document.absolutePath ?? (props.feedbackPath.startsWith('dsh-resource://') ? undefined : props.feedbackPath)
+  const reviewEnabled = enabled && document.html !== null && reviewPath !== undefined && reviewPath.length > 0 && revision !== undefined
+
+  const startWatching = useCallback((): void => {
+    setWatching(true)
+    if (watchTimerRef.current !== null) window.clearTimeout(watchTimerRef.current)
+    watchTimerRef.current = window.setTimeout(() => {
+      watchTimerRef.current = null
+      setWatching(false)
+    }, WATCH_MS)
+  }, [])
+
+  const review = useReviewSync({
+    ctx,
+    sessionId,
+    designPath: reviewPath,
+    revision,
+    commentKey,
+    comments,
+    drafts: draft !== null ? 1 : 0,
+    enabled: reviewEnabled,
+    polling: panel !== null || draft !== null || watching,
+  })
+
+  const remote = review.remote
+  const agentNotes = remote.agentNotes
+  const versions = remote.versions
+  const listening = remote.listening === true
+  const latestNote = latestAgentNote(agentNotes, revision)
+  const unreadNotes = latestNote !== undefined && seenNoteId !== latestNote.note.id && panel !== 'notes'
+  const reviewStatus = reviewStatusOf({ comments, drafts: draft !== null ? 1 : 0, listening })
+  const versionEntry = revision === undefined ? undefined : versions.find((entry) => entry.revision === revision)
+  const currentVersion = (remote.revision === revision ? remote.version : undefined) ?? versionEntry?.version
+  const versionLabel = currentVersion !== undefined ? `v${currentVersion}` : null
+  const revisionLabel = revision === undefined ? null : revision.length > 8 ? revision.slice(0, 8) : revision
+
+  // Track newly arrived agent notes so the header can show an unread dot.
+  useEffect(() => {
+    if (latestNote === undefined) return
+    const id = latestNote.note.id
+    if (knownLatestNoteRef.current === undefined) {
+      knownLatestNoteRef.current = id
+      setSeenNoteId(id)
+      return
+    }
+    knownLatestNoteRef.current = id
+  }, [latestNote])
+
+  useEffect(() => {
+    if (panel === 'notes' && latestNote !== undefined) setSeenNoteId(latestNote.note.id)
+  }, [panel, latestNote])
+
+  // While an agent is visibly listening, keep polling so its note/resolve lands.
+  useEffect(() => {
+    if (listening) startWatching()
+  }, [listening, startWatching])
+
+  useEffect(
+    () => () => {
+      if (watchTimerRef.current !== null) window.clearTimeout(watchTimerRef.current)
+    },
+    [],
+  )
 
   useEffect(() => {
     if (!toast) return
@@ -168,19 +278,31 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     scheme,
     ...(variant === undefined ? {} : { variant }),
   })
+  const currentView = captureView()
+  const overlayViewport: Viewport = { width: Math.max(1, currentView.width), height: Math.max(1, currentView.height) }
 
-  const pinSignature = JSON.stringify(comments.map((comment) =>
-    [comment.id, comment.selector, comment.view?.variant, comment.snapshot],
-  ))
-  const pinTargets = useMemo<PinTarget[]>(
-    () => comments.map((comment) => ({
+  const draftPin = draft !== null && draft.anchor === 'element' && draft.comment.selector !== VIEWPORT_SELECTOR
+  const pinSignature = JSON.stringify([
+    comments.map((comment) => [comment.id, comment.selector, comment.view?.variant, comment.snapshot]),
+    draftPin && draft !== null ? [draft.comment.id, draft.comment.selector, draft.comment.view?.variant, draft.comment.snapshot] : null,
+  ])
+  const pinTargets = useMemo<PinTarget[]>(() => {
+    const targets: PinTarget[] = comments.map((comment) => ({
       id: comment.id,
       selector: comment.selector,
       snapshot: comment.snapshot,
       variant: comment.view?.variant,
-    })),
-    [pinSignature],
-  )
+    }))
+    if (draft !== null && draftPin) {
+      targets.push({
+        id: draft.comment.id,
+        selector: draft.comment.selector,
+        snapshot: draft.comment.snapshot,
+        variant: draft.comment.view?.variant,
+      })
+    }
+    return targets
+  }, [pinSignature])
 
   const frameSource = useMemo(() => document.canPreview && document.html !== null
     ? { html: document.html, commentKey, sessionId, revision: document.frameRevision }
@@ -218,32 +340,95 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
 
   const mode: AnnotateMode = props.annotate ? 'annotate' : 'browse'
 
-  const handlePick = (pick: BridgePick) => {
+  const commitDraft = useCallback((): EditableReviewComment | null => {
+    if (draft === null || !draftMeaningful(draft)) {
+      setDraft(null)
+      return null
+    }
+    const comment: EditableReviewComment = { ...draft.comment, anchorKind: draft.anchor }
+    setComments((previous) => {
+      if (previous.some((item) => item.id === comment.id)) {
+        return previous.map((item) => (item.id === comment.id ? comment : item))
+      }
+      return [...previous, comment].slice(-MAX_COMMENTS)
+    })
+    setDraft(null)
+    return comment
+  }, [draft, setComments])
+
+  const closeComments = useCallback((): void => {
+    if (draft !== null) commitDraft()
+    setPanel(null)
+    setManualExport(null)
+    setReselect(null)
+    setTool('point')
+    setEvidenceTarget(null)
+    setActiveComment(null)
+    props.onAnnotate(false)
+  }, [commitDraft, draft, props.onAnnotate])
+
+  const handleMode = useCallback(
+    (reviewOn: boolean): void => {
+      if (reviewOn) {
+        setReselect(null)
+        props.onAnnotate(true)
+        return
+      }
+      if (draft !== null) commitDraft()
+      setTool('point')
+      setReselect(null)
+      props.onAnnotate(false)
+    },
+    [commitDraft, draft, props.onAnnotate],
+  )
+
+  const handlePick = (pick: BridgePick): void => {
     if (!frameUrl || !props.annotate) return
     const target = reselect?.key === commentKey ? comments.find((comment) => comment.id === reselect.id) : undefined
-    const comment: DesignComment = {
-      id: target?.id ?? newCommentId(),
-      kind: 'element',
+    const anchor = {
       selector: pick.selector,
       snapshot: pick.snapshot,
-      note: target?.note ?? '',
-      createdAt: target?.createdAt ?? Date.now(),
       view: captureView(pick.variant),
+      anchorRect: pick.rect,
+      anchorKind: 'element' as const,
       ...(pick.interaction ? { interaction: pick.interaction } : {}),
     }
     if (target) {
-      setComments((previous) => previous.map((item) => item.id === target.id ? { ...comment, note: item.note } : item))
+      // "Pick a new element": keep the note, thread, shapes and resolution, and
+      // drop the old interaction unless the new pick captured one.
+      const { interaction: _oldInteraction, ...rest } = target
+      const updated: EditableReviewComment = { ...rest, ...anchor }
+      setComments((previous) => previous.map((item) => (item.id === target.id ? updated : item)))
       setReselect(null)
+      setActiveComment(target.id)
+      setPanel('comments')
+      setManualExport(null)
       props.onAnnotate(false)
-    } else {
-      setComments((previous) => [...previous, comment].slice(-MAX_COMMENTS))
+      return
     }
+    const base = draft?.comment
+    let comment: EditableReviewComment
+    if (base) {
+      // Re-anchor a shape-first draft without losing its note or shapes.
+      const { interaction: _oldInteraction, ...rest } = base
+      comment = { ...rest, ...anchor }
+    } else {
+      comment = {
+        id: newCommentId(),
+        kind: 'element',
+        note: '',
+        createdAt: Date.now(),
+        ...anchor,
+      }
+    }
+    setDraft({ comment, anchor: 'element' })
     setActiveComment(comment.id)
     setPanel('comments')
+    setManualExport(null)
   }
 
   const deliver = useCallback(
-    async (text: string) => {
+    async (text: string): Promise<PrefillResult> => {
       const result: PrefillResult = await prefillMessage(ctx, sessionId, text)
       setToast({
         text: result === 'applied' ? t('send.sent') : result === 'copied' ? t('send.copied') : t('send.failed'),
@@ -260,6 +445,8 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     {
       onPick: handlePick,
       onEscape: () => {
+        if (draft !== null) commitDraft()
+        setTool('point')
         setReselect(null)
         props.onAnnotate(false)
       },
@@ -287,6 +474,13 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     setReviewView(null)
     setReviewing(false)
     setLocateRequest(null)
+    setDraft(null)
+    setTool('point')
+    setEvidenceTarget(null)
+    setViewRevision(null)
+    setVersionError(null)
+    setVersionLoadingRevision(null)
+    setActiveComment(null)
   }, [frameUrl, bridge.reset])
 
   const frameConnected = frameUrl !== null && bridge.state.connected
@@ -302,11 +496,64 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     return props.bindRefresh(document.reload)
   }, [props.bindRefresh, document.reload])
 
-  const locate = (id: string) => {
-    const target = comments.find((comment) => comment.id === id)
+  const addShape = useCallback(
+    (shape: ReviewShape): void => {
+      if (draft !== null && (draft.comment.shapes?.length ?? 0) >= MAX_SHAPES) {
+        setToast({ text: t('shape.limit', { count: MAX_SHAPES }), tone: 'info' })
+        return
+      }
+      let next: DraftState
+      if (draft !== null) {
+        next = { ...draft, comment: { ...draft.comment, shapes: appendShape(draft.comment.shapes, shape, MAX_SHAPES) } }
+      } else {
+        next = {
+          comment: {
+            id: newCommentId(),
+            kind: 'element',
+            selector: VIEWPORT_SELECTOR,
+            snapshot: EMPTY_SNAPSHOT,
+            note: '',
+            createdAt: Date.now(),
+            view: captureView(bridge.state.variant?.name),
+            anchorKind: 'viewport',
+            shapes: [shape],
+          },
+          anchor: 'viewport',
+        }
+      }
+      setDraft(next)
+      setActiveComment(next.comment.id)
+      setPanel('comments')
+      setManualExport(null)
+      setReselect(null)
+    },
+    [draft, bridge.state.variant, t],
+  )
+
+  const undoShape = useCallback((): void => {
+    if (draft === null) return
+    const shapes = draft.comment.shapes ?? []
+    if (shapes.length === 0) return
+    setDraft({ ...draft, comment: { ...draft.comment, shapes: shapes.slice(0, -1) } })
+  }, [draft])
+
+  const discardDraft = useCallback((): void => {
+    setDraft(null)
+    setActiveComment((current) => (draft !== null && current === draft.comment.id ? null : current))
+  }, [draft])
+
+  const updateDraftNote = useCallback((note: string): void => {
+    setDraft((current) => (current === null ? current : { ...current, comment: { ...current.comment, note } }))
+  }, [])
+
+  const locate = (id: string): void => {
+    const target = draft !== null && draft.comment.id === id ? draft.comment : comments.find((comment) => comment.id === id)
     if (!target) return
+    if (draft !== null) commitDraft()
+    setActiveComment(target.id)
     setReviewView(target.view ?? null)
     setPanel('comments')
+    setManualExport(null)
     setLocateRequest({ id })
   }
 
@@ -320,53 +567,208 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     setLocateRequest(null)
   }, [locateRequest, frameConnected, bridge.send, comments])
 
-  const returnToPreview = () => {
+  const returnToPreview = (): void => {
+    if (draft !== null) commitDraft()
     bridge.send({ v: PROTOCOL_VERSION, type: 'return-to-preview' })
     setLocateRequest(null)
     setReviewView(null)
     setReviewing(false)
+    setActiveComment(null)
   }
 
-  const selectAgain = (id: string) => {
+  const selectAgain = (id: string): void => {
     const target = comments.find((comment) => comment.id === id)
     if (!target) return
+    if (draft !== null) commitDraft()
     locate(id)
     setReselect({ id, key: commentKey })
     setPanel(null)
+    setManualExport(null)
+    setTool('point')
     props.onAnnotate(true)
   }
 
   const updateNote = useCallback(
-    (id: string, note: string) => {
+    (id: string, note: string): void => {
+      if (draft !== null && draft.comment.id === id) {
+        updateDraftNote(note)
+        return
+      }
       setComments((previous) => previous.map((comment) => (comment.id === id ? { ...comment, note } : comment)))
     },
-    [setComments],
+    [draft, setComments, updateDraftNote],
   )
 
   const removeComment = useCallback(
-    (id: string) => {
+    (id: string): void => {
+      if (draft !== null && draft.comment.id === id) {
+        discardDraft()
+        return
+      }
       setComments((previous) => previous.filter((comment) => comment.id !== id))
       setActiveComment((current) => (current === id ? null : current))
+      setEvidenceTarget((current) => (current !== null && current.id === id ? null : current))
     },
-    [setComments],
+    [draft, discardDraft, setComments],
   )
 
-  const feedback = (): string => {
+  const openEvidence = useCallback(
+    (comment: EditableReviewComment): void => {
+      if (!hasEvidence(comment) && renderableImage(comment.image) === undefined) {
+        setToast({ text: t('shape.empty'), tone: 'error' })
+        return
+      }
+      setEvidenceTarget(comment)
+    },
+    [t],
+  )
+
+  const openScreenshot = useCallback((): void => {
+    const target =
+      draft?.comment ??
+      (activeComment !== null ? comments.find((comment) => comment.id === activeComment) : undefined) ??
+      comments[comments.length - 1]
+    if (target === undefined || (!hasEvidence(target) && renderableImage(target.image) === undefined)) {
+      setToast({ text: t('shape.empty'), tone: 'error' })
+      return
+    }
+    setEvidenceTarget(target)
+  }, [activeComment, comments, draft, t])
+
+  const handleReply = useCallback(
+    async (id: string, text: string): Promise<boolean> => {
+      if (draft !== null && draft.comment.id === id) return false
+      const result = await review.reply(id, text)
+      if (result === 'failed') {
+        setToast({ text: t('error.reply'), tone: 'error' })
+        return false
+      }
+      if (result === 'local') setToast({ text: t('review.savedLocally'), tone: 'info' })
+      return true
+    },
+    [draft, review, t],
+  )
+
+  const handleResolve = useCallback(
+    async (id: string, note: string, reopen: boolean): Promise<boolean> => {
+      if (draft !== null && draft.comment.id === id) return false
+      const result = await review.resolve([id], note, reopen)
+      if (result === 'failed') {
+        setToast({ text: t('error.resolve'), tone: 'error' })
+        return false
+      }
+      if (result === 'local') setToast({ text: t('review.savedLocally'), tone: 'info' })
+      return true
+    },
+    [draft, review, t],
+  )
+
+  const openVersion = useCallback(
+    (target: string): void => {
+      setViewRevision(target)
+      setVersionError(null)
+      setVersionLoadingRevision(target)
+      void review.loadVersion(target).then((state) => {
+        setVersionLoadingRevision((current) => (current === target ? null : current))
+        if (state === null && target !== revision) setVersionError(t('error.version'))
+      })
+    },
+    [review, revision, t],
+  )
+
+  const closePanel = useCallback((): void => {
+    if (panel === 'comments') {
+      closeComments()
+      return
+    }
+    setPanel(null)
+    setViewRevision(null)
+    setVersionError(null)
+    setVersionLoadingRevision(null)
+    setManualExport(null)
+  }, [closeComments, panel])
+
+  const openSurface = useCallback(
+    (surface: ReviewSurface): void => {
+      if (panel === surface) {
+        closePanel()
+        return
+      }
+      if (draft !== null) commitDraft()
+      setManualExport(null)
+      if (surface === 'versions') {
+        setViewRevision(null)
+        setVersionError(null)
+        setVersionLoadingRevision(null)
+      }
+      if (surface === 'notes' && latestNote !== undefined) setSeenNoteId(latestNote.note.id)
+      setPanel(surface)
+    },
+    [closePanel, commitDraft, draft, latestNote, panel],
+  )
+
+  const toggleTweaks = useCallback((): void => {
+    if (panel === 'tweaks') {
+      setPanel(null)
+      return
+    }
+    if (draft !== null) commitDraft()
+    setManualExport(null)
+    setPanel('tweaks')
+  }, [commitDraft, draft, panel])
+
+  const handleReopenInVersion = useCallback(
+    async (commentId: string): Promise<boolean> => {
+      if (viewRevision === null) return false
+      const result = await review.resolve([commentId], undefined, true, viewRevision)
+      if (result !== 'synced') {
+        setToast({ text: t('error.resolve'), tone: 'error' })
+        return false
+      }
+      if (viewRevision === revision) await review.refresh()
+      else await review.loadVersion(viewRevision)
+      return true
+    },
+    [review, revision, t, viewRevision],
+  )
+
+  const handleRestoreVersion = useCallback(
+    (state: ReviewState): void => {
+      if (revision === undefined) return
+      const result = restoreVersionComments(comments, state.comments, revision)
+      if (result.restored === 0) {
+        setToast({ text: t('versions.diffSame'), tone: 'info' })
+        return
+      }
+      setComments((previous) => restoreVersionComments(previous, state.comments, revision).comments)
+      setViewRevision(null)
+      setPanel('comments')
+      setActiveComment(null)
+      setToast({ text: t('versions.restored', { count: result.restored }), tone: 'info' })
+    },
+    [comments, revision, setComments, t],
+  )
+
+  const feedbackFor = (list: readonly ReviewComment[]): string => {
     const view = captureView(bridge.state.variant?.name)
     return buildFeedback({
       t,
       path: props.feedbackPath,
+      ...(revision === undefined ? {} : { revision }),
       viewport: `${view.width}×${view.height} (${Math.round(view.scale * 100)}%)`,
       scheme,
       variant: bridge.state.variant,
       tweaks: bridge.state.tweaks,
-      comments,
+      comments: list,
       resolution: bridge.state.resolution,
     })
   }
 
-  const exportComments = async () => {
-    const text = feedback()
+  const exportComments = async (): Promise<void> => {
+    const list: EditableReviewComment[] = draft !== null && !comments.some((comment) => comment.id === draft.comment.id)
+      ? [...comments, draft.comment]
+      : [...comments]
+    const text = feedbackFor(list)
     if (await copyFeedback(text) === 'copied') {
       setManualExport(null)
       setToast({ text: t('send.copied'), tone: 'info' })
@@ -375,21 +777,145 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     }
   }
 
-  const send = async () => {
-    if (comments.length === 0) {
-      setToast({ text: t('send.nothing'), tone: 'error' })
+  const send = async (): Promise<void> => {
+    const draftComment = draftMeaningful(draft) ? draft.comment : null
+    const outgoing: EditableReviewComment[] = [
+      ...comments.filter((comment) => comment.resolved !== true && comment.id !== draftComment?.id),
+      ...(draftComment ? [draftComment] : []),
+    ]
+    if (outgoing.length === 0) {
+      setToast({ text: t(comments.length > 0 ? 'comments.allResolvedSend' : 'send.nothing'), tone: 'error' })
       return
     }
     setSending(true)
     try {
-      if ((await deliver(feedback())) !== 'failed') closeComments()
+      const result = await deliver(feedbackFor(outgoing))
+      if (result !== 'failed') {
+        if (draftComment !== null) commitDraft()
+        await review.syncNow()
+        startWatching()
+        closeComments()
+      }
     } finally {
       setSending(false)
     }
   }
 
+  // Review keyboard shortcuts; rebinding every render keeps handlers fresh.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const action = shortcutAction(event)
+      if (action === null) return
+      if (action === 'escape') {
+        event.preventDefault()
+        if (tool !== 'point') {
+          setTool('point')
+          return
+        }
+        if (reselect !== null) {
+          setReselect(null)
+          props.onAnnotate(false)
+          return
+        }
+        if (props.annotate) {
+          handleMode(false)
+          return
+        }
+        if (panel !== null) closePanel()
+        return
+      }
+      if (action === 'toggle-review') {
+        event.preventDefault()
+        if (props.annotate) handleMode(false)
+        else if (frameConnected) handleMode(true)
+        return
+      }
+      if (action === 'comments') {
+        event.preventDefault()
+        openSurface('comments')
+        return
+      }
+      if (action === 'versions') {
+        event.preventDefault()
+        openSurface('versions')
+        return
+      }
+      if (action === 'notes') {
+        event.preventDefault()
+        openSurface('notes')
+        return
+      }
+      if (action === 'screenshot') {
+        event.preventDefault()
+        openScreenshot()
+        return
+      }
+      if (action === 'tool:point') {
+        if (!props.annotate && !frameConnected) return
+        event.preventDefault()
+        if (!props.annotate) handleMode(true)
+        setTool('point')
+        return
+      }
+      const drawTool: DrawTool | null =
+        action === 'tool:box' ? 'box' : action === 'tool:arrow' ? 'arrow' : action === 'tool:freehand' ? 'freehand' : null
+      if (drawTool !== null) {
+        if (!frameConnected) return
+        event.preventDefault()
+        if (!props.annotate) handleMode(true)
+        setTool(drawTool)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [closePanel, frameConnected, handleMode, openScreenshot, openSurface, panel, props, reselect, tool])
+
   const variant: VariantState | null = bridge.state.variant
   const visibleTweaks = bridge.state.tweaks.filter((group) => group.visible).length
+  const locatedTarget = reviewView !== null && activeComment !== null
+    ? comments.find((comment) => comment.id === activeComment)
+    : undefined
+  const showLocated = locatedTarget !== undefined && sameView(locatedTarget.view, currentView)
+  const overlayShapes: readonly ReviewShape[] = draft !== null
+    ? draft.comment.shapes ?? []
+    : showLocated
+      ? locatedTarget.shapes ?? []
+      : []
+  const overlayAnchorRect = draft !== null
+    ? draft.comment.anchorRect
+    : showLocated
+      ? locatedTarget.anchorRect
+      : undefined
+  const overlayAnchorLabel = draft !== null && draft.anchor === 'element' && draft.comment.selector !== VIEWPORT_SELECTOR
+    ? draft.comment.snapshot.accessibleName || draft.comment.snapshot.text || draft.comment.selector
+    : undefined
+  const overlayTool: DrawTool | null = props.annotate && frameConnected && tool !== 'point' ? tool : null
+  // The Tweak popover occupies the same bottom-right area; hide the dock so
+  // the two never overlap.
+  const showDock = props.annotate && frameConnected && panel !== 'tweaks'
+  const draftCount = draft !== null ? 1 : 0
+  const evidenceDoc = useMemo<EvidenceDocument | null>(
+    () => (evidenceTarget === null ? null : evidenceDocumentFor(evidenceTarget, { t, title: props.title, scheme })),
+    [evidenceTarget, props.title, scheme, t],
+  )
+  const versionState: ReviewState | null = viewRevision === null
+    ? null
+    : viewRevision === revision
+      ? {
+          designPath: reviewPath ?? '',
+          revision: revision ?? '',
+          version: currentVersion ?? 0,
+          comments,
+          agentNotes,
+          versions,
+          listening,
+          ...(remote.presence === undefined ? {} : { presence: remote.presence }),
+          updatedAt: remote.updatedAt ?? 0,
+        }
+      : review.versionStates[viewRevision] ?? null
+  const versionLoading = viewRevision !== null && versionState === null && versionLoadingRevision === viewRevision
+  const commentBadge = comments.length + draftCount
+  const sendableCount = comments.filter((comment) => comment.resolved !== true).length + (draftMeaningful(draft) ? 1 : 0)
 
   const placeholder = ((): ReactElement | null => {
     if (!enabled) {
@@ -439,8 +965,44 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
     return null
   })()
 
+  const annotateHint = reselect?.key === commentKey
+    ? t('comments.reselectHint')
+    : tool === 'box'
+      ? t('dock.hint.box')
+      : tool === 'arrow'
+        ? t('dock.hint.arrow')
+        : tool === 'freehand'
+          ? t('dock.hint.freehand')
+          : t('dock.hint.point')
+
   return (
-    <div className="dp-root" data-dpr-root data-dp-seat={props.seat}>
+    <div className="dp-root" data-dpr-root data-dp-seat={props.seat} data-dp-panel={panel ?? 'none'}>
+      <ReviewHeader
+        t={t}
+        title={props.title}
+        showTitle={props.seat === 'tab'}
+        device={displayedDevice}
+        scheme={scheme}
+        versionLabel={versionLabel}
+        revisionLabel={revisionLabel}
+        reviewStatus={reviewStatus}
+        syncStatus={review.status}
+        syncError={review.error}
+        agentNote={latestNote}
+        unreadNote={unreadNotes}
+        annotate={props.annotate}
+        canReview={frameConnected}
+        panel={panel}
+        commentCount={commentBadge}
+        versionCount={versions.length}
+        noteCount={agentNotes.length}
+        onMode={handleMode}
+        onToggleComments={() => openSurface('comments')}
+        onOpenVersions={() => openSurface('versions')}
+        onOpenNotes={() => openSurface('notes')}
+        onRetrySync={review.retry}
+      />
+
       <Toolbar
         t={t}
         device={displayedDevice}
@@ -452,28 +1014,21 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
         fit={displayedFit}
         zoom={displayedZoom}
         onFit={() => {
+          if (draft !== null) commitDraft()
           if (reviewView) setReviewView({ ...reviewView, fit: true })
           else setFit(true)
         }}
         onZoom={(next) => {
+          if (draft !== null) commitDraft()
           if (reviewView) setReviewView({ ...reviewView, fit: false, scale: next })
           else {
             setFit(false)
             setZoom(next)
           }
         }}
-        annotate={props.annotate}
-        onAnnotate={() => {
-          setReselect(null)
-          props.onAnnotate(!props.annotate)
-        }}
-        canAnnotate={frameConnected}
-        commentCount={comments.length}
-        commentsOpen={panel === 'comments'}
-        onToggleComments={() => (panel === 'comments' ? closeComments() : setPanel('comments'))}
         tweakCount={frameConnected ? visibleTweaks : 0}
         tweaksOpen={panel === 'tweaks'}
-        onToggleTweaks={() => setPanel((current) => (current === 'tweaks' ? null : 'tweaks'))}
+        onToggleTweaks={toggleTweaks}
         variant={frameConnected ? variant : null}
         language={language}
         onLanguage={(next: Language) => setLanguage(next)}
@@ -486,6 +1041,14 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
           <button type="button" className="dp-link-btn" onClick={returnToPreview}>
             {t('comments.followPreview')}
           </button>
+        </div>
+      ) : null}
+
+      {listening ? (
+        <div className="dp-banner dp-agent-waiting" role="status" data-dp-agent-waiting="">
+          <span className="dp-pulse-dot" aria-hidden="true" />
+          <span>{t('review.agentWaiting')}</span>
+          <span className="dp-banner-hint">{t('review.agentWaitingHint')}</span>
         </div>
       ) : null}
 
@@ -548,43 +1111,81 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
         </div>
       ) : null}
 
-      <div className="dp-stage" ref={stageRef}>
-        {placeholder}
-        {frameUrl ? (
-          <div
-            className="dp-frame-wrap"
-            style={
-              fixed
-                ? { width: `${preset.width * scale}px`, height: `${preset.height * scale}px` }
-                : { width: '100%', height: '100%' }
-            }
-          >
-            <iframe
-              key={frameUrl}
-              ref={iframeRef}
-              className="dp-frame"
-              title={props.title}
-              sandbox="allow-scripts"
-              src={frameUrl}
+      <div className="dp-stage-wrap">
+        <div className="dp-stage" ref={stageRef}>
+          {placeholder}
+          {frameUrl ? (
+            <div
+              className="dp-frame-wrap"
               style={
                 fixed
-                  ? {
-                      width: `${preset.width}px`,
-                      height: `${preset.height}px`,
-                      transform: `scale(${scale})`,
-                      transformOrigin: 'top left',
-                    }
+                  ? { width: `${preset.width * scale}px`, height: `${preset.height * scale}px` }
                   : { width: '100%', height: '100%' }
               }
-            />
-          </div>
-        ) : null}
-        {frameConnected && props.annotate ? (
-          <div className="dp-annotate-hint">
-            {t(reselect?.key === commentKey ? 'comments.reselectHint' : 'annotate.hint')}
-          </div>
+            >
+              <iframe
+                key={frameUrl}
+                ref={iframeRef}
+                className="dp-frame"
+                title={props.title}
+                sandbox="allow-scripts"
+                src={frameUrl}
+                style={
+                  fixed
+                    ? {
+                        width: `${preset.width}px`,
+                        height: `${preset.height}px`,
+                        transform: `scale(${scale})`,
+                        transformOrigin: 'top left',
+                      }
+                    : { width: '100%', height: '100%' }
+                }
+              />
+              <AnnotationOverlay
+                viewport={overlayViewport}
+                shapes={overlayShapes}
+                {...(overlayAnchorRect === undefined ? {} : { anchorRect: overlayAnchorRect })}
+                {...(overlayAnchorLabel === undefined ? {} : { anchorLabel: overlayAnchorLabel })}
+                tool={overlayTool}
+                maxShapes={MAX_SHAPES}
+                onAddShape={addShape}
+              />
+            </div>
+          ) : null}
+        </div>
+        {evidenceTarget !== null && evidenceDoc !== null ? (
+          <EvidencePreview
+            t={t}
+            document={evidenceDoc}
+            comment={evidenceTarget}
+            onClose={() => setEvidenceTarget(null)}
+            onToast={(text, tone) => setToast({ text, tone: tone ?? 'info' })}
+          />
         ) : null}
       </div>
+
+      {/*
+        The dock is a direct child of `.dp-root` (the same containing block as
+        the review sheets), so `min(46%, 380px)` resolves against one box for
+        both the sheet height and the dock's offset above an open sheet.
+      */}
+      {showDock ? (
+        <div className="dp-dock-wrap">
+          <AnnotationDock
+            t={t}
+            tool={tool}
+            onTool={(next) => setTool(next)}
+            canDraw={frameConnected}
+            shapeCount={draft?.comment.shapes?.length ?? 0}
+            onUndo={undoShape}
+            onScreenshot={openScreenshot}
+            screenshotDisabled={draft === null && activeComment === null && comments.length === 0}
+          />
+          <div className="dp-annotate-hint" data-dp-hint={tool}>
+            {annotateHint}
+          </div>
+        </div>
+      ) : null}
 
       {panel === 'comments' ? (
         <CommentSheet
@@ -593,18 +1194,77 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
           archivedComments={enabled && document.status === 'ready' ? archivedComments : []}
           resolution={bridge.state.resolution}
           activeId={activeComment}
-          canSend={comments.length > 0}
+          canSend={sendableCount > 0}
           sending={sending}
           canLocate={frameConnected}
           manualExport={manualExport}
+          draft={draft}
+          title={props.title}
+          scheme={scheme}
+          listening={listening}
           onSend={() => void send()}
           onCopy={() => void exportComments()}
           onNote={updateNote}
           onDelete={removeComment}
           onLocate={locate}
           onReselect={selectAgain}
-          onImportArchive={() => setComments((current) => mergeArchivedComments(current, archivedComments))}
+          onImportArchive={() => setComments((current) => mergeArchivedComments<EditableReviewComment>(current, archivedComments))}
           onClose={closeComments}
+          onDraftNote={updateDraftNote}
+          onDraftAdd={() => {
+            commitDraft()
+          }}
+          onDraftDiscard={discardDraft}
+          onDraftPickElement={() => {
+            setTool('point')
+            props.onAnnotate(true)
+          }}
+          onEvidence={openEvidence}
+          onReply={handleReply}
+          onResolve={handleResolve}
+        />
+      ) : null}
+
+      {panel === 'versions' ? (
+        <VersionsSurface
+          t={t}
+          currentRevision={revision ?? ''}
+          currentComments={comments}
+          currentAgentNotes={agentNotes}
+          currentVersion={currentVersion}
+          versions={versions}
+          offline={review.status === 'offline'}
+          viewRevision={viewRevision}
+          versionState={versionState}
+          versionLoading={versionLoading}
+          versionError={versionError}
+          onOpenVersion={openVersion}
+          onBack={() => {
+            setViewRevision(null)
+            setVersionError(null)
+            setVersionLoadingRevision(null)
+          }}
+          onRestore={handleRestoreVersion}
+          onReopenComment={handleReopenInVersion}
+          onClose={closePanel}
+          onRetryVersion={() => {
+            if (viewRevision !== null) openVersion(viewRevision)
+          }}
+        />
+      ) : null}
+
+      {panel === 'notes' ? (
+        <AgentNotesSurface
+          t={t}
+          notes={agentNotes}
+          currentRevision={revision ?? ''}
+          versions={versions}
+          comments={comments}
+          latestId={latestNote?.note.id}
+          loading={review.status === 'connecting'}
+          offline={review.status === 'offline'}
+          onClose={() => setPanel(null)}
+          onRetry={review.retry}
         />
       ) : null}
 

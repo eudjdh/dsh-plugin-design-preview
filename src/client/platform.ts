@@ -89,8 +89,30 @@ export interface WorkspaceFilesRemote {
   ): Promise<RemoteResult<WorkspaceFileBytes>>
 }
 
+/** The effective CommandResult a session command returns. */
+export interface CommandResultLike {
+  readonly kind: 'success' | 'error'
+  readonly text?: string
+}
+
+/** The command execution envelope; the browser reads `.result`. */
+export interface CommandExecutionLike {
+  readonly result?: CommandResultLike
+}
+
+export interface CommandsRemote {
+  /** Run a session command; the review UI uses `design-preview` for its state. */
+  execute(
+    sessionId: string,
+    line: string,
+    submittedAttachments?: readonly unknown[],
+    signal?: AbortSignal,
+  ): Promise<RemoteResult<CommandExecutionLike | undefined>>
+}
+
 export interface RemoteService {
   readonly workspaceFiles?: WorkspaceFilesRemote
+  readonly commands?: CommandsRemote
 }
 
 export interface FileStat {
