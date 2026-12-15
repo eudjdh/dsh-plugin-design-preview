@@ -2,7 +2,7 @@
  * The only module that names DSH client services.
  *
  * Every shape here mirrors the published types of the installed DSH version
- * (0.2.1-rc.3). Declaring the narrow slice we use keeps the rest of the client
+ * (0.3.0-rc.2). Declaring the narrow slice we use keeps the rest of the client
  * independent of package-internal types, and makes a DSH upgrade a change to
  * this file plus one test.
  */
@@ -16,6 +16,17 @@ export interface ObservableSnapshot<T> {
 }
 
 export type Translate = (key: string, params?: Record<string, unknown>) => string
+
+/** Minimal theme snapshot exposed by the `useTheme` standard slot prop. */
+export interface ThemeSnapshotLike {
+  readonly active: { readonly colorScheme: ColorScheme }
+}
+
+/** Standard `useTheme(selector, isEqual?)` prop every slot component receives. */
+export type UseTheme = <T>(
+  selector: (snapshot: ThemeSnapshotLike) => T,
+  isEqual?: (previous: T, next: T) => boolean,
+) => T
 
 export interface TabTypeDefinition {
   readonly id: string

@@ -24,6 +24,7 @@ export const inject = [
   'remote',
   'remote.workspaceFiles',
   'configForms',
+  'theme',
 ]
 
 function installStyles(ctx: DesignContext): void {

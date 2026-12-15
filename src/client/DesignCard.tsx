@@ -15,9 +15,9 @@ import { DesignSurface } from './DesignSurface'
 import { Icon } from './components/Icon'
 import { parseDesignFence } from './fence'
 import { useDesignPathDocument } from './hooks/useDesignDocument'
-import { useDeveloperTools } from './hooks/useUiState'
+import { useColorScheme, useDeveloperTools } from './hooks/useUiState'
 import { useTranslate } from './i18n'
-import type { DesignContext } from './platform'
+import type { DesignContext, UseTheme } from './platform'
 
 /** Props the Chat fence HOC passes to the card, plus the Session identity. */
 export interface DesignFenceProps {
@@ -31,6 +31,8 @@ export interface DesignFenceProps {
   readonly children?: ReactNode
   /** Session that authorizes the file read. */
   readonly sessionId: string
+  /** Standard theme hook supplied by the DSH 0.3 slot runtime. */
+  readonly useTheme?: UseTheme
 }
 
 function basename(path: string): string {
@@ -53,6 +55,8 @@ export function makeDesignFence(ctx: DesignContext): (props: DesignFenceProps) =
       [props.code, props.streaming],
     )
     const enabled = useDeveloperTools(ctx)
+    const domScheme = useColorScheme()
+    const scheme = props.useTheme?.((snapshot) => snapshot.active.colorScheme) ?? domScheme
     const [annotate, setAnnotate] = useState(false)
     const [expanded, setExpanded] = useState(false)
     const document = useDesignPathDocument(
@@ -138,6 +142,7 @@ export function makeDesignFence(ctx: DesignContext): (props: DesignFenceProps) =
           commentKey={commentKey}
           legacyCommentKey={commentKeyOf(absolutePath, `fence:${path}`)}
           feedbackPath={absolutePath ?? parsed.path}
+          scheme={scheme}
           seat="card"
           onOpenHtmlPreview={openInHtmlPreview}
         />

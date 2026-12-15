@@ -17,7 +17,7 @@ import type { DesignFenceProps } from '../src/client/DesignCard.tsx'
 import type { DesignContext } from '../src/client/platform.ts'
 
 const surfaceProps = vi.hoisted(() => ({
-  current: null as null | { commentKey: string; feedbackPath: string; seat: string },
+  current: null as null | { commentKey: string; feedbackPath: string; seat: string; scheme?: string },
 }))
 
 const documentState = vi.hoisted(() => ({
@@ -34,7 +34,7 @@ const documentState = vi.hoisted(() => ({
 }))
 
 vi.mock('../src/client/DesignSurface.tsx', () => ({
-  DesignSurface: (props: { commentKey: string; feedbackPath: string; seat: string }) => {
+  DesignSurface: (props: { commentKey: string; feedbackPath: string; seat: string; scheme?: string }) => {
     surfaceProps.current = props
     return null
   },
@@ -46,6 +46,7 @@ vi.mock('../src/client/hooks/useDesignDocument.ts', () => ({
 
 vi.mock('../src/client/hooks/useUiState.ts', () => ({
   useDeveloperTools: () => true,
+  useColorScheme: () => 'light',
 }))
 
 vi.mock('../src/client/i18n.ts', () => ({

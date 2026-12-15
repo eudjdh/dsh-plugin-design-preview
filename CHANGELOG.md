@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.0 — 2026-12-15
+
+- DSH 0.3 support: `engines.dsh` is now `^0.3.0-rc.2`; the devDependencies track
+  DSH 0.3.0-rc.2 and Cordis 4.2; Node.js follows DSH (`^24.22.3 || >=26.13.1`).
+- Client plugins run on React 19: `react`/`react-dom` and the type packages moved
+  to 19.3.
+- The preview reads the slot's standard `useTheme` prop (the DSH 0.3 theme
+  change) and injects `theme`; the body-attribute hook remains as a fallback.
+- The e2e follows the DSH 0.3 UI: the DeepSeek chat import lives under
+  Settings → General → Data management (Account menu → Settings → General →
+  Import → Upload ZIP file); the retired chat-import row is no longer inserted;
+  the onboarding close is handled.
+- Review and recovery (the unreleased work after 0.3.1): comments capture
+  viewport, theme, variant and Tweak values and locating restores them; archived
+  comments can be imported; Copy Markdown; storage-failure recovery; Pick a new
+  element; the inline card shares comments with the sidebar and restores normal
+  clicks; the design's own actions (Aurora report/export) are covered.
+- Verification: 78 unit tests, the DSH 0.3.0-rc.2 compat check, and the full e2e
+  pass.
+
 ## 0.3.1 — 2026-12-10
 
 - Comments are keyed by file **and content revision**: editing a design starts a

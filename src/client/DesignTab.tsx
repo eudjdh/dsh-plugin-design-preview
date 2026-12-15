@@ -10,7 +10,7 @@ import type { ReactElement } from 'react'
 import { commentKeyOf, parseFileAddress, revisionOf } from '../shared/address'
 import { DesignSurface } from './DesignSurface'
 import { useDesignDocument } from './hooks/useDesignDocument'
-import { useDeveloperTools } from './hooks/useUiState'
+import { useColorScheme, useDeveloperTools } from './hooks/useUiState'
 import type { DesignContext } from './platform'
 import type { DesignTabProps } from './types'
 
@@ -27,6 +27,8 @@ export function makeDesignTab(ctx: DesignContext): (props: DesignTabProps) => Re
     const file = parseFileAddress(tab.contentId)
     const version = info.value?.version
     const enabled = useDeveloperTools(ctx)
+    const domScheme = useColorScheme()
+    const scheme = props.useTheme?.((snapshot) => snapshot.active.colorScheme) ?? domScheme
     const [annotate, setAnnotate] = useState(false)
 
     const appliedVersion = useRef<string | undefined>(undefined)
@@ -66,6 +68,7 @@ export function makeDesignTab(ctx: DesignContext): (props: DesignTabProps) => Re
         commentKey={commentKey}
         legacyCommentKey={legacyCommentKey}
         feedbackPath={document.absolutePath ?? file?.path ?? tab.contentId}
+        scheme={scheme}
         seat="tab"
         bindRefresh={bindRefresh}
         onOpenHtmlPreview={openInHtmlPreview}

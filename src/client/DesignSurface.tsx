@@ -16,7 +16,7 @@ import { BRIDGE_CODE } from 'virtual:bridge'
 import { BRIDGE_TIMEOUT_MS, MAX_COMMENTS, WIDGET_STORAGE_PREFIX } from '../shared/constants'
 import { PROTOCOL_VERSION } from '../shared/protocol'
 import type { PinTarget } from '../shared/protocol'
-import type { AnnotateMode, CommentView, DesignComment, DeviceId, Language, VariantState, WidgetState } from '../shared/types'
+import type { AnnotateMode, ColorScheme, CommentView, DesignComment, DeviceId, Language, VariantState, WidgetState } from '../shared/types'
 import { DEVICE_PRESETS } from '../shared/types'
 import { useBridge } from './hooks/useBridge'
 import type { BridgePick } from './hooks/useBridge'
@@ -64,6 +64,8 @@ export interface DesignSurfaceProps {
   readonly legacyCommentKey: string
   /** File path written into the feedback message. */
   readonly feedbackPath: string
+  /** Theme resolved from the slot's standard `useTheme` prop; falls back to body. */
+  readonly scheme?: ColorScheme
   /** Which surface is hosting the preview. */
   readonly seat: DesignSurfaceSeat
   /** Optional tab command binding so the host Refresh action reloads the file. */
@@ -111,7 +113,7 @@ export function DesignSurface(props: DesignSurfaceProps): ReactElement {
   const [zoom, setZoom] = useState(1)
   const [reviewView, setReviewView] = useState<CommentView | null>(null)
   const [reviewing, setReviewing] = useState(false)
-  const scheme = reviewView?.scheme ?? hostScheme
+  const scheme = reviewView?.scheme ?? props.scheme ?? hostScheme
   const [locateRequest, setLocateRequest] = useState<{ id: string } | null>(null)
   const [reselect, setReselect] = useState<{ id: string; key: string } | null>(null)
   const [panel, setPanel] = useState<Panel>(null)

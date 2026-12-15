@@ -8,8 +8,8 @@ DSH Web 的设计稿预览插件：设计稿会作为**对话回复里的内嵌�
 
 ## 环境要求
 
-- DSH Web `0.2.2-rc.5` 或更新版本（插件声明 `engines.dsh: ">=0.2.2-rc.5 <0.3.0-0"`）。
-  对话内卡片使用 0.2.2 新增的 `conversation.chat.markdown.fence`；在 0.2.1 上围栏只会显示为普通代码块。
+- DSH Web `0.3.0-rc.2` 或 0.3.x 内的更新版本（插件声明 `engines.dsh: "^0.3.0-rc.2"`）。
+  客户端预览运行在 React 19 上，读取标准的 `useTheme` 槽位属性，并跟随 DSH 的 Node.js 要求（`^24.22.3 || >=26.13.1`）。
 - `pnpm`（`corepack enable pnpm`）。
 - Chromium 内核浏览器。
 
@@ -22,7 +22,7 @@ corepack enable pnpm
 
 # 从 release tag 安装
 node scripts/install.mjs --profile web \
-  --spec "git+https://github.com/eudjdh/dsh-plugin-design-preview.git#v0.3.1"
+  --spec "git+https://github.com/eudjdh/dsh-plugin-design-preview.git#v0.4.0"
 
 # 或本地开发时用 link
 node scripts/install.mjs --profile web \
@@ -118,14 +118,14 @@ npm test
 npm run e2e          # 用临时 profile 跑无头端到端
 ```
 
-e2e 在独立的临时 DSH profile 和工作区中运行，复制 Aurora 示例及边界测试文件，并生成一个小型轮播示例。`--home <目录>` 指定临时目录的父目录，`--keep` 保留本次运行创建的目录。脚本会导入一段固定的助手回复，测试对话卡片和右栏的交互及共享批注，无需调用模型。测试还覆盖批注的版本切换、Tab 菜单入口、非法 UTF-8、完整文档和相对资源兜底。
+e2e 在独立的临时 DSH profile 和工作区中运行，复制 Aurora 示例及边界测试文件，并生成一个小型轮播示例。`--home <目录>` 指定临时目录的父目录，`--keep` 保留本次运行创建的目录。脚本会导入一段固定的助手回复，测试对话卡片和右栏的交互及共享批注，无需调用模型。测试还覆盖批注的版本切换、Tab 菜单入口、非法 UTF-8、完整文档和相对资源兜底。DSH 0.3 起，DeepSeek 聊天记录的导入入口在「设置 → 通用 → 数据管理」（账户菜单 → 设置 → 通用 → 导入 → 上传 ZIP 文件）；e2e 已跟随该路径。
 
 `lib/` 是刻意提交的：Git 依赖由 pnpm 安装，而 pnpm 会拦截依赖的构建脚本，所以仓库必须自带构建产物。**不要**加 `prepare` 脚本。
 
 ### 适配新的 DSH
 
 ```bash
-node scripts/check-dsh.mjs --version 0.2.2-rc.5
+node scripts/check-dsh.mjs --version 0.3.0-rc.2
 ```
 
 脚本把目标版本的类型包装进 `.compat/`，跑类型检查和单测，能发现服务、slot、签名的重命名；之后按计划里的运行时清单走一遍：

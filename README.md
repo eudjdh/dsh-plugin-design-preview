@@ -16,8 +16,8 @@ chat composer as one instruction.
 
 ## Requirements
 
-- DSH Web on `0.2.2-rc.5` or newer (the plugin declares `engines.dsh: ">=0.2.2-rc.5 <0.3.0-0"`).
-  The inline card uses the `conversation.chat.markdown.fence` slot added in 0.2.2; on 0.2.1 the fence shows as a plain code block.
+- DSH Web `0.3.0-rc.2` or newer within the 0.3.x line (the plugin declares `engines.dsh: "^0.3.0-rc.2"`).
+  The client preview runs on React 19, reads the standard `useTheme` slot prop, and follows the DSH Node.js requirement (`^24.22.3 || >=26.13.1`).
 - `pnpm` for the profile install (`corepack enable pnpm`).
 - A Chromium-based browser for the DSH Web UI.
 
@@ -32,7 +32,7 @@ corepack enable pnpm
 
 # From the release tag
 node scripts/install.mjs --profile web \
-  --spec "git+https://github.com/eudjdh/dsh-plugin-design-preview.git#v0.3.1"
+  --spec "git+https://github.com/eudjdh/dsh-plugin-design-preview.git#v0.4.0"
 
 # Or from a local checkout while developing
 node scripts/install.mjs --profile web \
@@ -167,9 +167,11 @@ The e2e creates an isolated DSH profile and workspace, then copies in the Aurora
 example and boundary fixtures. Pass `--home <directory>` to choose the parent
 directory or `--keep` to retain the temporary directory. The script imports a
 fixed assistant reply to verify inline-card interactions and shared sidebar
-comments without calling a model. The tests also cover comment versions, the
-tab-menu entry, invalid UTF-8, full documents and the built-in-preview fallback
-for relative assets.
+comments without calling a model. On DSH 0.3 that import opens from
+**Settings → General → Data management** (Account menu → Settings → General →
+Import → Upload ZIP file); the e2e follows that path. The tests also cover
+comment versions, the tab-menu entry, invalid UTF-8, full documents and the
+built-in-preview fallback for relative assets.
 
 `lib/` is committed on purpose: a Git dependency is installed with pnpm, which
 blocks dependency build scripts, so the repository must ship its build output.
@@ -178,7 +180,7 @@ Never add a `prepare` script.
 ### Compatibility with a new DSH
 
 ```bash
-node scripts/check-dsh.mjs --version 0.2.2-rc.5
+node scripts/check-dsh.mjs --version 0.3.0-rc.2
 ```
 
 The script installs that version's published type packages into `.compat/` and

@@ -1,5 +1,5 @@
 /** Structural types for the slot props this plugin consumes. */
-import type { FileResourceSnapshot } from './platform.ts'
+import type { FileResourceSnapshot, UseTheme } from './platform.ts'
 
 export interface TabRecordLike {
   readonly id: string
@@ -26,6 +26,8 @@ export interface DesignTabProps {
   readonly sessionId: string
   readonly useTabInfo: () => TabInfo
   readonly useResource: (address: string) => FileResourceSnapshot
+  /** Standard theme hook supplied by the DSH 0.3 slot runtime. */
+  readonly useTheme?: UseTheme
 }
 
 /** The composed props of a `sidebar.right.tab.menu.item` entry. */

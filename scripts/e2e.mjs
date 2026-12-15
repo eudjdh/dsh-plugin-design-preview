@@ -111,16 +111,21 @@ function prepareProfile(profileHome, documents) {
     '- id: workspace-controller',
     '  config:',
     `    documentsDirectory: ${JSON.stringify(documents)}`,
-    '- insert:',
-    '    - id: deepseek-chat-import',
-    "      name: '@deepseek-ai/dsh-deepseek-chat-import'",
     '',
   ].join('\n'))
 }
 
 async function openFixtureChat(page) {
-  await page.getByRole('button', { name: 'Import DeepSeek chats', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Import DeepSeek chat history' })
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Settings' }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  await settings.waitFor({ timeout: 10_000 })
+  const general = page.getByRole('button', { name: 'General', exact: true })
+  if (await general.count()) await general.first().click()
+  await page.waitForTimeout(400)
+  await settings.getByRole('button', { name: 'Import', exact: true }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Import DeepSeek chats' })
+  await dialog.getByText('Upload ZIP file', { exact: true }).click()
   await dialog.locator('input[type="file"]').setInputFiles(join(root, 'fixtures', 'design-preview-chat.zip'))
   await dialog.getByRole('button', { name: 'Import', exact: true }).click()
   const session = page.getByText('Design Preview card fixture', { exact: true }).first()
@@ -128,6 +133,8 @@ async function openFixtureChat(page) {
   if (await dialog.isVisible()) {
     await dialog.getByRole('button', { name: /close|done/i }).first().click()
   }
+  const settingsClose = settings.getByRole('button', { name: /close/i })
+  if (await settingsClose.count()) await settingsClose.first().click()
   await session.click()
 }
 
@@ -184,6 +191,11 @@ async function dismissOverlays(page) {
       await button.first().click()
       await page.waitForTimeout(500)
     }
+  }
+  const onboardingClose = page.getByRole('button', { name: 'Close', exact: true })
+  if (await onboardingClose.count()) {
+    await onboardingClose.first().click()
+    await page.waitForTimeout(400)
   }
   const close = page.getByRole('dialog').getByRole('button', { name: /close/i })
   if (await close.count()) {
@@ -249,8 +261,6 @@ async function main() {
     await page.waitForTimeout(3500)
     await dismissOverlays(page)
     await page.getByRole('treeitem', { name: 'Default workspace', exact: true }).first().waitFor({ timeout: 15_000 })
-    await page.getByRole('button', { name: 'Import DeepSeek chats', exact: true }).waitFor({ timeout: 8_000 })
-
     const sidebar = page.getByRole('button', { name: 'Open right sidebar' })
     if (await sidebar.count()) await sidebar.click()
     await page.waitForTimeout(800)
